@@ -90,7 +90,10 @@ class Pipeline:
         except Exception as e:  # keep the app alive and tell the user
             self.log.add(f"Stopped because of an error: {e}", "error")
         finally:
-            self.phase = "idle" if not self.stop_flag.is_set() else "stopped"
+            if self.stop_flag.is_set():
+                self.phase = "stopped"
+            elif self.phase != "done":
+                self.phase = "idle"
             self.current = None
 
     def _pause_for_quota(self, reason: str) -> None:

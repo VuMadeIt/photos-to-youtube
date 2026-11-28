@@ -43,7 +43,7 @@ function renderStatus(s) {
   $("connect-btn").disabled = setup.connecting;
   $("connect-btn").textContent = setup.connecting ? "Waiting for Google…" : "Sign in with Google";
   $("connected-box").hidden = !setup.connected;
-  $("connected-box").textContent = setup.channel ? `Uploading to ${setup.channel.title}.` : "Connected.";
+  $("connected-box").textContent = setup.demo ? "Demo mode: nothing is really uploaded or deleted." : setup.channel ? `Uploading to ${setup.channel.title}.` : "Connected.";
   $("step-youtube").classList.toggle("done", setup.connected);
   $("step-youtube").querySelector(".tick").hidden = !setup.connected;
   if (setup.channel) {
