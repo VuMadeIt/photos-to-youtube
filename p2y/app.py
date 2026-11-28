@@ -45,7 +45,11 @@ class State:
         """Re-check right before removing from Photos, in case the YouTube copy was deleted since."""
         if self._check_yt is None:
             self._check_yt = self._youtube() if DEMO else youtube.YouTube(youtube.build_service(), self.db)
-        info = self._check_yt.statuses([row["youtube_id"]]).get(row["youtube_id"], {})
+        try:
+            info = self._check_yt.statuses([row["youtube_id"]]).get(row["youtube_id"], {})
+        except Exception:
+            self._check_yt = None  # rebuild with the latest login next time
+            raise
         return (info.get("upload_status") == "processed" and not info.get("restricted")
                 and durations_match(row["duration"], info.get("duration")))
 
@@ -134,6 +138,7 @@ def connect():
         try:
             creds = youtube.connect_interactive()
             yt = youtube.YouTube(youtube.build_service(creds), s.db)
+            s._check_yt = None
             s.channel = yt.channel()
             s.db.set("channel", s.channel)
             if s.channel:
