@@ -274,11 +274,11 @@ $("scan-btn").onclick = async () => {
 $("auto-delete").onchange = (e) => api("/api/settings", { body: { auto_delete: e.target.checked } });
 $("start-btn").onclick = () => api("/api/start", { post: true }).catch((e) => toast(e.message));
 $("stop-btn").onclick = () => api("/api/stop", { post: true });
-$("open-photos").onclick = () => api("/api/photos/open", { post: true });
-$("retry-btn").onclick = () => api("/api/retry", { post: true }).then(() => toast("Failed uploads will be tried again on Start."));
+$("open-photos").onclick = () => api("/api/photos/open", { post: true }).catch((e) => toast(e.message));
+$("retry-btn").onclick = () => api("/api/retry", { post: true }).then(() => toast("Failed uploads will be tried again on Start.")).catch((e) => toast(e.message));
 $("trash-btn").onclick = () => {
   if (confirm("Empty the Google Photos trash now? Everything in it is deleted for good, including things you trashed yourself.")) {
-    api("/api/photos/empty_trash", { post: true });
+    api("/api/photos/empty_trash", { post: true }).catch((e) => toast(e.message));
   }
 };
 $("keep-none").onclick = async () => {
