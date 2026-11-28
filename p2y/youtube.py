@@ -66,6 +66,7 @@ def load_credentials():
         try:
             creds.refresh(Request())
         except Exception:
+            config.TOKEN_PATH.unlink(missing_ok=True)  # login expired, so the app asks to sign in again
             return None
         config.TOKEN_PATH.write_text(creds.to_json())
         return creds
@@ -176,9 +177,11 @@ class YouTube:
         known = {r["title"] for r in self.db.all("SELECT title FROM playlists")}
         token = None
         while True:
-            res = self._call(self.svc.playlists().list(part="snippet", mine=True, maxResults=50, pageToken=token))
+            res = self._call(self.svc.playlists().list(part="snippet,status", mine=True, maxResults=50, pageToken=token))
             for item in res.get("items", []):
                 title = item["snippet"]["title"]
+                if item.get("status", {}).get("privacyStatus") == "public":
+                    continue  # never put unlisted videos in a playlist anyone can browse
                 if title not in known:
                     self.db.execute("INSERT OR IGNORE INTO playlists(title, playlist_id) VALUES(?, ?)", (title, item["id"]))
                     known.add(title)
