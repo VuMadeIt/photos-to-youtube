@@ -21,6 +21,7 @@ from . import config
 
 PHOTOS_URL = os.environ.get("P2Y_PHOTOS_URL", "https://photos.google.com").rstrip("/")
 MAX_ATTEMPTS = 2
+RETRY_CHECK_MIN = 15
 
 DELETE_BUTTON = re.compile(r"^(delete|move to (trash|bin)|trash|bin)$", re.IGNORECASE)
 CONFIRM_BUTTON = re.compile(r"^(move to (trash|bin)|delete|remove)$", re.IGNORECASE)
@@ -267,6 +268,14 @@ class Deleter:
             self.log.add("Sign in to Google Photos in the Chrome window that opened, then press Start again.", "warn")
         return ok
 
+    def _retry_later(self) -> None:
+        def again():
+            if not self.stop_flag.is_set() and self.jobs.empty():
+                self.request("delete")
+        timer = threading.Timer(RETRY_CHECK_MIN * 60, again)
+        timer.daemon = True
+        timer.start()
+
     def next_to_remove(self):
         # Photos is searched by file name, so skip names shared with a video that must stay.
         return self.db.one("""SELECT * FROM videos v WHERE state='verified' AND keep=0
@@ -289,7 +298,8 @@ class Deleter:
                 try:
                     ok = self.confirm(row)
                 except Exception as e:
-                    self.log.add(f"Couldn't check YouTube before removing ({e}). Removal paused.", "warn")
+                    self.log.add(f"Couldn't check YouTube before removing ({e}). Trying again in {RETRY_CHECK_MIN} minutes.", "warn")
+                    self._retry_later()
                     return
                 if not ok:
                     self.db.update(row["key"], state="failed", error="The YouTube copy is gone or changed. Kept in Photos.")
