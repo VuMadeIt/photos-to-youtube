@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from . import config, places, takeout, youtube
 from .db import DB
 from .deleter import Deleter
-from .pipeline import ActivityLog, Pipeline
+from .pipeline import ActivityLog, Pipeline, durations_match
 
 STATIC = Path(__file__).parent / "static"
 DEMO = os.environ.get("P2Y_DEMO") == "1"
@@ -26,7 +26,8 @@ class State:
         config.ensure_data_dir()
         self.db = DB(config.DB_PATH)
         self.log = ActivityLog(config.LOG_PATH)
-        self.deleter = Deleter(self.db, self.log)
+        self.deleter = Deleter(self.db, self.log, confirm=self.still_on_youtube)
+        self._check_yt = None
         self.pipeline = Pipeline(self.db, self._youtube, self.log, on_verified=self.maybe_delete)
         self.scan = {"running": False, "message": None, "stats": None}
         self.connecting = False
@@ -39,6 +40,14 @@ class State:
                 self._demo = DemoYouTube(self.db)
             return self._demo
         return youtube.YouTube(youtube.build_service(), self.db)
+
+    def still_on_youtube(self, row) -> bool:
+        """Re-check right before removing from Photos, in case the YouTube copy was deleted since."""
+        if self._check_yt is None:
+            self._check_yt = self._youtube() if DEMO else youtube.YouTube(youtube.build_service(), self.db)
+        info = self._check_yt.statuses([row["youtube_id"]]).get(row["youtube_id"], {})
+        return (info.get("upload_status") == "processed" and not info.get("restricted")
+                and durations_match(row["duration"], info.get("duration")))
 
     def maybe_delete(self) -> None:
         if not self.db.get("auto_delete", True):

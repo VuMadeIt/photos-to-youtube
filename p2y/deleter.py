@@ -112,8 +112,8 @@ def photo_links(page, timeout_ms: int = 8000) -> list[str]:
     return out[:8]
 
 
-def delete_by_filename(page, filename: str) -> str:
-    """Returns 'deleted', 'not_found' or 'no_match'."""
+def delete_by_filename(page, filename: str, still_ok=None) -> str:
+    """Returns 'deleted', 'not_found', 'no_match' or 'skipped' (still_ok() said no right before trashing)."""
     queries = [filename]
     stem = Path(filename).stem
     if stem and stem != filename:
@@ -129,6 +129,8 @@ def delete_by_filename(page, filename: str) -> str:
     for link in links:
         page.goto(link)
         if shows_file(page, filename):
+            if still_ok and not still_ok():
+                return "skipped"
             trash_open_item(page)
             return "deleted"
     return "no_match"
@@ -152,9 +154,10 @@ def empty_trash(page) -> bool:
 class Deleter:
     """Owns the Chrome window. All Playwright calls happen on one worker thread."""
 
-    def __init__(self, db, log):
+    def __init__(self, db, log, confirm=None):
         self.db = db
         self.log = log
+        self.confirm = confirm  # row -> True if the YouTube copy is still there and good
         self.jobs: queue.Queue = queue.Queue()
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.state = {"browser": False, "signed_in": False, "busy": None, "current": None, "error": None}
@@ -170,6 +173,16 @@ class Deleter:
 
     def stop(self) -> None:
         self.stop_flag.set()
+        keep = []
+        while True:
+            try:
+                job = self.jobs.get_nowait()
+            except queue.Empty:
+                break
+            if job != "delete":
+                keep.append(job)
+        for job in keep:
+            self.jobs.put(job)
 
     def _loop(self) -> None:
         while True:
@@ -254,20 +267,45 @@ class Deleter:
             self.log.add("Sign in to Google Photos in the Chrome window that opened, then press Start again.", "warn")
         return ok
 
+    def next_to_remove(self):
+        # Photos is searched by file name, so skip names shared with a video that must stay.
+        return self.db.one("""SELECT * FROM videos v WHERE state='verified' AND keep=0
+                             AND COALESCE(delete_attempts,0) < ?
+                             AND NOT EXISTS (SELECT 1 FROM videos o WHERE o.key<>v.key
+                                 AND LOWER(o.filename)=LOWER(v.filename)
+                                 AND (o.keep=1 OR o.state NOT IN ('verified','deleted')))
+                             ORDER BY taken_at LIMIT 1""", (MAX_ATTEMPTS,))
+
     def _delete_all(self) -> None:
         self._ensure_page()
         if not self._check_signed_in():
             return
         while not self.stop_flag.is_set():
-            row = self.db.one("""SELECT * FROM videos WHERE state='verified' AND keep=0
-                                 AND COALESCE(delete_attempts,0) < ? ORDER BY taken_at LIMIT 1""", (MAX_ATTEMPTS,))
+            row = self.next_to_remove()
             if not row:
                 return
             self.state["current"] = row["filename"]
+            if self.confirm:
+                try:
+                    ok = self.confirm(row)
+                except Exception as e:
+                    self.log.add(f"Couldn't check YouTube before removing ({e}). Removal paused.", "warn")
+                    return
+                if not ok:
+                    self.db.update(row["key"], state="failed", error="The YouTube copy is gone or changed. Kept in Photos.")
+                    self.log.add(f"{row['filename']}: YouTube copy is gone or changed, kept in Photos.", "error")
+                    continue
+
+            def still_ok(key=row["key"]):
+                r = self.db.video(key)
+                return bool(r) and r["state"] == "verified" and not r["keep"] and not self.stop_flag.is_set()
+
             try:
-                result = delete_by_filename(self._page, row["filename"])
+                result = delete_by_filename(self._page, row["filename"], still_ok)
             except Exception as e:
                 result = f"error: {e}"
+            if result == "skipped":
+                continue
             if result == "deleted":
                 self.db.update(row["key"], state="deleted", error=None)
                 self.log.add(f"Removed {row['filename']} from Photos.")
