@@ -7,8 +7,8 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -49,6 +49,19 @@ class State:
 
 
 app = FastAPI(title="Photos to YouTube")
+LOCAL_HOSTS = {"localhost", "127.0.0.1"}
+
+
+@app.middleware("http")
+async def local_only(request: Request, call_next):
+    """Block other websites from driving the app: POSTs need our header (which forces a CORS preflight we never allow)
+    and the Host must be localhost (stops DNS rebinding)."""
+    host = (request.headers.get("host") or "").rsplit(":", 1)[0]
+    if host not in LOCAL_HOSTS:
+        return JSONResponse({"detail": "Open the app at http://localhost."}, status_code=403)
+    if request.method != "GET" and request.headers.get("x-p2y") != "1":
+        return JSONResponse({"detail": "Request blocked."}, status_code=403)
+    return await call_next(request)
 S: State | None = None
 
 
@@ -209,7 +222,10 @@ class SettingBody(BaseModel):
 
 @app.post("/api/settings")
 def settings(body: SettingBody):
-    state().db.set("auto_delete", body.auto_delete)
+    s = state()
+    s.db.set("auto_delete", body.auto_delete)
+    if not body.auto_delete:
+        s.deleter.stop()
     return {"ok": True}
 
 
@@ -253,6 +269,8 @@ def photos(action: str):
     s = state()
     if action not in {"open", "delete", "empty_trash"}:
         raise HTTPException(404)
+    if DEMO:
+        raise HTTPException(400, "Demo mode doesn't touch Google Photos.")
     if action == "delete":
         s.db.execute("UPDATE videos SET delete_attempts=0 WHERE state='verified'")
         s.deleter.request("open")

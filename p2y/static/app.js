@@ -22,7 +22,7 @@ function toast(msg) {
 async function api(path, opts = {}) {
   const res = await fetch(path, {
     method: opts.body || opts.post ? "POST" : "GET",
-    headers: opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {},
+    headers: { "X-P2Y": "1", ...(opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {}) },
     body: opts.body instanceof FormData ? opts.body : opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
