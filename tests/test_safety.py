@@ -1,0 +1,76 @@
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from p2y import deleter
+from p2y.app import app
+from p2y.db import DB
+from p2y.pipeline import ActivityLog
+from p2y.takeout import TakeoutVideo
+
+
+def _video(name, day):
+    return TakeoutVideo(path=Path(f"/t/{day}/{name}"), filename=name, size=5,
+                        taken_at=datetime(2020, 1, day, tzinfo=timezone.utc))
+
+
+def test_shared_file_names_wait_for_the_other_video(tmp_path, monkeypatch):
+    monkeypatch.setattr(deleter.Deleter, "_loop", lambda self: None)
+    db = DB(tmp_path / "x.db")
+    a, b, c = _video("IMG_0001.MOV", 1), _video("img_0001.mov", 2), _video("IMG_0002.MOV", 3)
+    db.upsert_scan([a, b, c], [None] * 3)
+    for v in (a, c):
+        db.update(v.key, state="verified", youtube_id="y" + v.key)
+    d = deleter.Deleter(db, ActivityLog())
+    assert d.next_to_remove()["key"] == c.key  # b isn't on YouTube yet, so a must wait
+    db.update(c.key, state="deleted")
+    db.update(b.key, state="verified", youtube_id="yb")
+    assert d.next_to_remove()["key"] == a.key
+    db.update(b.key, keep=1)
+    assert d.next_to_remove() is None
+
+
+def test_stop_drops_queued_removals(tmp_path, monkeypatch):
+    monkeypatch.setattr(deleter.Deleter, "_loop", lambda self: None)
+    d = deleter.Deleter(DB(tmp_path / "x.db"), ActivityLog())
+    for job in ("open", "delete", "empty_trash", "delete"):
+        d.request(job)
+    d.stop()
+    assert [d.jobs.get_nowait() for _ in range(d.jobs.qsize())] == ["open", "empty_trash"]
+
+
+def test_only_local_app_requests():
+    local = TestClient(app, base_url="http://localhost")
+    assert local.post("/api/nope").status_code == 403
+    assert local.post("/api/nope", headers={"X-P2Y": "1"}).status_code == 404
+    assert TestClient(app, base_url="http://evil.example").get("/").status_code == 403
+
+
+def test_stop_cancels_scheduled_retry(tmp_path, monkeypatch):
+    monkeypatch.setattr(deleter.Deleter, "_loop", lambda self: None)
+    monkeypatch.setattr(deleter, "RETRY_CHECK_MIN", 0.002)
+    d = deleter.Deleter(DB(tmp_path / "x.db"), ActivityLog())
+    d._retry_later()
+    assert d.state["retry_at"]
+    d.stop()
+    assert d.state["retry_at"] is None
+    import time
+    time.sleep(0.3)
+    assert d.jobs.empty()
+
+
+def test_retry_skips_when_auto_delete_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(deleter.Deleter, "_loop", lambda self: None)
+    monkeypatch.setattr(deleter, "RETRY_CHECK_MIN", 0.002)
+    db = DB(tmp_path / "x.db")
+    d = deleter.Deleter(db, ActivityLog())
+    d._retry_later()
+    db.set("auto_delete", False)
+    import time
+    time.sleep(0.3)
+    assert d.jobs.empty() and d.state["retry_at"] is None
+    db.set("auto_delete", True)
+    d._retry_later()
+    time.sleep(0.3)
+    assert d.jobs.get_nowait() == "delete"

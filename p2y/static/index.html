@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photos to YouTube</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"><i></i><i></i></span>
+    <div>
+      <h1>Photos to YouTube</h1>
+      <p>Move every video out of Google Photos into unlisted YouTube playlists.</p>
+    </div>
+  </div>
+  <div id="channel" class="channel" hidden></div>
+</header>
+
+<main>
+  <section class="steps">
+    <article class="step" id="step-youtube">
+      <div class="step-head"><span class="num">1</span><h2>Connect YouTube</h2><span class="tick" hidden>Done</span></div>
+      <div class="step-body">
+        <div id="secret-box">
+          <p>Add the login key file from Google Cloud (<code>client_secret….json</code>). The guide in README shows how to get it in about 5 minutes.</p>
+          <label class="btn ghost file">Choose key file<input type="file" id="secret-input" accept=".json,application/json"></label>
+        </div>
+        <div id="connect-box" hidden>
+          <p>Sign in with the Google account that owns your YouTube channel. A browser tab will open.</p>
+          <button class="btn" id="connect-btn">Sign in with Google</button>
+        </div>
+        <p id="connected-box" class="muted" hidden></p>
+      </div>
+    </article>
+
+    <article class="step" id="step-takeout">
+      <div class="step-head"><span class="num">2</span><h2>Find your videos</h2><span class="tick" hidden>Done</span></div>
+      <div class="step-body">
+        <p>Pick the folder where you downloaded your Google Takeout. Zip files are fine. They get unzipped for you.</p>
+        <div class="row">
+          <input id="folder" type="text" placeholder="C:\Users\you\Downloads\Takeout" spellcheck="false">
+          <button class="btn ghost" id="browse-btn">Browse</button>
+        </div>
+        <button class="btn" id="scan-btn">Scan folder</button>
+        <p id="scan-msg" class="muted"></p>
+      </div>
+    </article>
+
+    <article class="step" id="step-go">
+      <div class="step-head"><span class="num">3</span><h2>Press start</h2></div>
+      <div class="step-body">
+        <p>Uploads every video as unlisted, sorts them into month and place playlists, checks each one on YouTube, then removes it from Photos. Videos you mark <b>Keep</b> are uploaded but stay in Photos.</p>
+        <label class="switch"><input type="checkbox" id="auto-delete" checked><span></span>Remove from Photos once each video is checked on YouTube</label>
+        <div class="row">
+          <button class="btn big" id="start-btn">Start</button>
+          <button class="btn ghost" id="stop-btn" hidden>Stop</button>
+        </div>
+      </div>
+    </article>
+  </section>
+
+  <section class="progress" id="progress" hidden>
+    <div class="banner" id="banner" hidden></div>
+    <div class="stats">
+      <div class="stat"><span class="label">Videos</span><b id="s-total">0</b><small id="s-size"></small></div>
+      <div class="stat"><span class="label">On YouTube</span><b id="s-up">0</b><small>uploaded</small></div>
+      <div class="stat"><span class="label">Checked</span><b id="s-ok">0</b><small>safe to remove</small></div>
+      <div class="stat"><span class="label">Removed from Photos</span><b id="s-del">0</b><small id="s-freed"></small></div>
+      <div class="stat warn"><span class="label">Need a look</span><b id="s-bad">0</b><small>kept in Photos</small></div>
+    </div>
+    <div class="bar"><span id="bar-up"></span><span id="bar-del"></span></div>
+    <div class="current" id="current" hidden>
+      <div class="current-text"><span id="cur-name"></span><span id="cur-pct"></span></div>
+      <div class="bar thin"><span id="cur-bar"></span></div>
+    </div>
+    <p class="phase" id="phase"></p>
+  </section>
+
+  <section class="library" id="library" hidden>
+    <div class="lib-head">
+      <h2>Your videos</h2>
+      <div class="filters" id="filters">
+        <button data-f="all" class="on">All</button>
+        <button data-f="keep">Keeping</button>
+        <button data-f="todo">Not done</button>
+        <button data-f="done">Done</button>
+        <button data-f="problem">Problems</button>
+      </div>
+      <div class="lib-actions">
+        <button class="link" id="keep-none">Clear all Keep marks</button>
+      </div>
+    </div>
+    <div id="groups"></div>
+  </section>
+
+  <section class="bottom">
+    <div class="log-wrap">
+      <h3>Activity</h3>
+      <ol class="log" id="log"></ol>
+    </div>
+    <div class="tools">
+      <h3>Tools</h3>
+      <button class="btn ghost" id="open-photos">Open the Photos window</button>
+      <button class="btn ghost" id="retry-btn">Retry failed uploads</button>
+      <button class="btn ghost danger" id="trash-btn">Empty Google Photos trash</button>
+      <p class="muted small">Removed videos sit in the Photos trash for 60 days. Emptying the trash frees the space now, but it also permanently deletes anything else in there.</p>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

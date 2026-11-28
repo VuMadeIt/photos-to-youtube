@@ -1,0 +1,10 @@
+fastapi==0.162.5
+uvicorn==0.54.0
+google-api-python-client==2.202.0
+google-auth-oauthlib==1.5.0
+reverse_geocoder==1.5.1
+pycountry
+hachoir==3.4.0
+playwright==1.65.2
+tzdata
+python-multipart
