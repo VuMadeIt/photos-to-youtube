@@ -15,9 +15,7 @@ VERIFY_EVERY = 45
 
 
 def durations_match(local: float | None, remote: float | None) -> bool:
-    if local is None or local <= 0:
-        return True
-    if remote is None:
+    if local is None or local <= 0 or remote is None:
         return False
     return abs(local - remote) <= max(2.0, local * 0.02)
 
@@ -122,7 +120,11 @@ class Pipeline:
                 continue
             if did_work == "done":
                 self.phase = "done"
-                self.log.add("Every video is on YouTube and checked.")
+                problems = self.db.one("SELECT COUNT(*) n FROM videos WHERE state IN ('failed','restricted','rejected')")["n"]
+                if problems:
+                    self.log.add(f"Finished. {problems} video{'s need' if problems != 1 else ' needs'} a look under Problems.", "warn")
+                else:
+                    self.log.add("Every video is on YouTube and checked.")
                 return
             if not did_work:
                 self.phase = "waiting"
@@ -236,8 +238,9 @@ class Pipeline:
                     self.db.update(r["key"], state="verified", yt_duration=s.get("duration"), error=None)
                     verified += 1
                 else:
-                    self.db.update(r["key"], state="failed", yt_duration=s.get("duration"),
-                                   error=f"Length on YouTube ({s.get('duration')}s) doesn't match the file ({r['duration']:.0f}s).")
+                    error = (f"Length on YouTube ({s.get('duration')}s) doesn't match the file ({r['duration']:.0f}s)."
+                             if r["duration"] else "Couldn't read this file's length to compare, so it stays in Photos.")
+                    self.db.update(r["key"], state="failed", yt_duration=s.get("duration"), error=error)
                     self.log.add(f"{r['filename']}: length mismatch, kept in Photos.", "error")
                 changed = True
             elif st in ("rejected", "failed", "deleted"):

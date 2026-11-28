@@ -133,6 +133,6 @@ def test_helpers():
     assert parse_iso_duration("PT45S") == 45
     assert parse_iso_duration("P0D") == 0
     assert durations_match(30, 31) and not durations_match(30, 20)
-    assert durations_match(None, None)
+    assert not durations_match(None, 30) and not durations_match(30, None)
     reset = next_quota_reset(datetime(2026, 1, 1, 23, 0, tzinfo=timezone.utc))
     assert reset.hour == 0 and reset.day == 2

@@ -104,9 +104,10 @@ function renderStatus(s) {
     banner.textContent = "Sign in to Google Photos in the Chrome window that just opened. Removing videos starts once you're in.";
   } else banner.hidden = true;
 
+  const problems = (counts.failed || 0) + (counts.restricted || 0) + (counts.rejected || 0);
   const phases = {
     uploading: "Uploading.", organizing: "Adding videos to playlists.", processing: "Waiting for YouTube to finish processing the last uploads.",
-    waiting: "Waiting.", paused: "Paused until YouTube's limit resets.", done: "All videos are on YouTube.", stopped: "Stopped.", idle: "",
+    waiting: "Waiting.", paused: "Paused until YouTube's limit resets.", done: problems ? `Finished. ${problems} video${problems === 1 ? " needs" : "s need"} a look under Problems.` : "All videos are on YouTube.", stopped: "Stopped.", idle: "",
   };
   let phase = phases[pipeline.phase] ?? "";
   if (photos.current) phase += ` Removing ${photos.current} from Photos.`;
@@ -129,9 +130,9 @@ function renderStatus(s) {
 
 function matches(v) {
   if (filter === "keep") return v.keep;
-  if (filter === "done") return v.state === "deleted" || (v.keep && v.state === "verified");
+  if (filter === "done") return v.state === "deleted" || v.state === "verified";
   if (filter === "problem") return PROBLEMS.has(v.state);
-  if (filter === "todo") return !["deleted"].includes(v.state) && !(v.keep && v.state === "verified");
+  if (filter === "todo") return !["deleted", "verified"].includes(v.state);
   return true;
 }
 
