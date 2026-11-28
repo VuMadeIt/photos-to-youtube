@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS videos (
     youtube_id TEXT,
     yt_duration REAL,
     error TEXT,
-    uploaded_bytes INTEGER DEFAULT 0
+    uploaded_bytes INTEGER DEFAULT 0,
+    delete_attempts INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS playlists (
     title TEXT PRIMARY KEY,
