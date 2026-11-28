@@ -41,7 +41,11 @@ class TakeoutVideo:
 
 
 def extract_zips(root: Path) -> list[Path]:
-    """Unpack any takeout-*.zip files sitting in root so they can be scanned."""
+    return extract_zips_with_progress(root, lambda message: None)
+
+
+def extract_zips_with_progress(root: Path, report) -> list[Path]:
+    """Unpack any Takeout .zip files sitting in root so they can be scanned."""
     done = []
     for zpath in sorted(root.glob("*.zip")):
         target = root / "extracted" / zpath.stem
@@ -49,6 +53,7 @@ def extract_zips(root: Path) -> list[Path]:
         if marker.exists():
             continue
         target.mkdir(parents=True, exist_ok=True)
+        report(f"Unzipping {zpath.name}…")
         with zipfile.ZipFile(zpath) as zf:
             zf.extractall(target)
         marker.touch()

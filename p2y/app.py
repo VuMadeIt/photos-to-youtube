@@ -1,0 +1,279 @@
+"""Local web app: http://localhost:8765"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import webbrowser
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import config, places, takeout, youtube
+from .db import DB
+from .deleter import Deleter
+from .pipeline import ActivityLog, Pipeline
+
+STATIC = Path(__file__).parent / "static"
+DEMO = os.environ.get("P2Y_DEMO") == "1"
+
+
+class State:
+    def __init__(self):
+        config.ensure_data_dir()
+        self.db = DB(config.DB_PATH)
+        self.log = ActivityLog(config.LOG_PATH)
+        self.deleter = Deleter(self.db, self.log)
+        self.pipeline = Pipeline(self.db, self._youtube, self.log, on_verified=self.maybe_delete)
+        self.scan = {"running": False, "message": None, "stats": None}
+        self.connecting = False
+        self.channel = self.db.get("channel")
+
+    def _youtube(self):
+        if DEMO:
+            if not hasattr(self, "_demo"):
+                from .demo import DemoYouTube
+                self._demo = DemoYouTube(self.db)
+            return self._demo
+        return youtube.YouTube(youtube.build_service(), self.db)
+
+    def maybe_delete(self) -> None:
+        if not self.db.get("auto_delete", True):
+            return
+        d = self.deleter
+        if d.state["signed_in"] and d.state["busy"] is None and d.jobs.empty():
+            d.request("delete")
+
+
+app = FastAPI(title="Photos to YouTube")
+S: State | None = None
+
+
+def state() -> State:
+    global S
+    if S is None:
+        S = State()
+    return S
+
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    return (STATIC / "index.html").read_text(encoding="utf-8")
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/api/status")
+def status():
+    s = state()
+    return {
+        "setup": {
+            "client_secret": DEMO or config.CLIENT_SECRET_PATH.exists(),
+            "demo": DEMO,
+            "connected": DEMO or config.TOKEN_PATH.exists(),
+            "connecting": s.connecting,
+            "channel": s.channel,
+            "takeout_root": s.db.get("takeout_root"),
+            "auto_delete": s.db.get("auto_delete", True),
+        },
+        "scan": s.scan,
+        "counts": s.db.counts(),
+        "pipeline": s.pipeline.status(),
+        "photos": s.deleter.state,
+        "log": s.log.tail(60),
+    }
+
+
+@app.post("/api/client-secret")
+async def client_secret(file: UploadFile):
+    raw = await file.read()
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        raise HTTPException(400, "That file isn't JSON. Download the OAuth client file from Google Cloud.")
+    if "installed" not in data:
+        raise HTTPException(400, "Use a 'Desktop app' OAuth client. This one is a different type.")
+    config.CLIENT_SECRET_PATH.write_bytes(raw)
+    return {"ok": True}
+
+
+@app.post("/api/connect")
+def connect():
+    s = state()
+    if s.connecting:
+        return {"ok": True}
+    s.connecting = True
+
+    def run():
+        try:
+            creds = youtube.connect_interactive()
+            yt = youtube.YouTube(youtube.build_service(creds), s.db)
+            s.channel = yt.channel()
+            s.db.set("channel", s.channel)
+            if s.channel:
+                s.log.add(f"Connected to YouTube channel \"{s.channel['title']}\".")
+            else:
+                s.log.add("Connected, but this Google account has no YouTube channel yet. Create one at youtube.com first.", "warn")
+        except Exception as e:
+            s.log.add(f"YouTube login didn't finish: {e}", "error")
+        finally:
+            s.connecting = False
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
+
+
+@app.post("/api/pick-folder")
+def pick_folder():
+    try:
+        import tkinter
+        from tkinter import filedialog
+
+        root = tkinter.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        path = filedialog.askdirectory(title="Choose your Google Takeout folder")
+        root.destroy()
+    except Exception:
+        raise HTTPException(501, "Folder picker isn't available. Paste the folder path instead.")
+    return {"path": path or None}
+
+
+class ScanBody(BaseModel):
+    path: str
+
+
+@app.post("/api/scan")
+def scan(body: ScanBody):
+    s = state()
+    root = Path(body.path.strip().strip('"'))
+    if not root.is_dir():
+        raise HTTPException(400, "That folder doesn't exist.")
+    if s.scan["running"]:
+        return {"ok": True}
+    s.db.set("takeout_root", str(root))
+    s.scan = {"running": True, "message": "Looking for zip files…", "stats": None}
+
+    def run():
+        try:
+            unpacked = takeout.extract_zips_with_progress(root, lambda m: s.scan.update(message=m))
+            if unpacked:
+                s.log.add(f"Unzipped {len(unpacked)} Takeout file{'s' if len(unpacked) != 1 else ''}.")
+            s.scan["message"] = "Finding videos and reading their dates…"
+            videos, stats = takeout.scan(root)
+            s.scan["message"] = "Looking up places…"
+            with_gps = [v for v in videos if v.latitude is not None]
+            names = places.place_names([(v.latitude, v.longitude) for v in with_gps])
+            lookup = {v.key: n for v, n in zip(with_gps, names)}
+            new = s.db.upsert_scan(videos, [lookup.get(v.key) for v in videos])
+            stats.update(videos=len(videos), new=new, with_place=len(with_gps))
+            s.scan = {"running": False, "message": None, "stats": stats}
+            s.log.add(f"Found {len(videos)} videos ({new} new). Skipped {stats['motion_photos']} motion-photo clip{'s' if stats['motion_photos'] != 1 else ''}.")
+        except Exception as e:
+            s.scan = {"running": False, "message": None, "stats": None, "error": str(e)}
+            s.log.add(f"Scan failed: {e}", "error")
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
+
+
+@app.get("/api/videos")
+def videos():
+    rows = state().db.all("""SELECT key, filename, size, taken_at, place, duration, keep, state,
+                             youtube_id, error FROM videos ORDER BY taken_at DESC""")
+    return rows
+
+
+class KeepBody(BaseModel):
+    keys: list[str]
+    keep: bool
+
+
+@app.post("/api/keep")
+def keep(body: KeepBody):
+    s = state()
+    with s.db.lock:
+        for k in body.keys:
+            s.db.conn.execute("UPDATE videos SET keep=? WHERE key=?", (1 if body.keep else 0, k))
+        s.db.conn.commit()
+    return {"ok": True}
+
+
+class SettingBody(BaseModel):
+    auto_delete: bool
+
+
+@app.post("/api/settings")
+def settings(body: SettingBody):
+    state().db.set("auto_delete", body.auto_delete)
+    return {"ok": True}
+
+
+VIDEO_TYPES = {".mov": "video/mp4", ".m4v": "video/mp4", ".mp4": "video/mp4", ".webm": "video/webm"}
+
+
+@app.get("/media/{key}")
+def media(key: str):
+    row = state().db.video(key)
+    if not row or not Path(row["path"]).exists():
+        raise HTTPException(404)
+    path = Path(row["path"])
+    return FileResponse(path, media_type=VIDEO_TYPES.get(path.suffix.lower(), "application/octet-stream"))
+
+
+@app.post("/api/start")
+def start():
+    s = state()
+    if not DEMO and not config.TOKEN_PATH.exists():
+        raise HTTPException(400, "Connect YouTube first.")
+    if not s.db.counts()["total"]:
+        raise HTTPException(400, "Scan your Takeout folder first.")
+    s.pipeline.start()
+    if s.db.get("auto_delete", True) and not DEMO:
+        s.deleter.request("open")
+        s.deleter.request("delete")
+    return {"ok": True}
+
+
+@app.post("/api/stop")
+def stop():
+    s = state()
+    s.pipeline.stop()
+    s.deleter.stop()
+    s.log.add("Stopping after the current step.")
+    return {"ok": True}
+
+
+@app.post("/api/photos/{action}")
+def photos(action: str):
+    s = state()
+    if action not in {"open", "delete", "empty_trash"}:
+        raise HTTPException(404)
+    if action == "delete":
+        s.db.execute("UPDATE videos SET delete_attempts=0 WHERE state='verified'")
+        s.deleter.request("open")
+    s.deleter.request(action)
+    return {"ok": True}
+
+
+@app.post("/api/retry")
+def retry():
+    state().db.execute("UPDATE videos SET state='pending', error=NULL WHERE state='failed' AND youtube_id IS NULL")
+    return {"ok": True}
+
+
+def main():
+    import uvicorn
+
+    url = f"http://localhost:{config.PORT}"
+    threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    print(f"\n  Photos to YouTube is running at {url}\n  Keep this window open. Close it to stop.\n")
+    uvicorn.run(app, host="127.0.0.1", port=config.PORT, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

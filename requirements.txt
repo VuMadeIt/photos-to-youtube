@@ -7,3 +7,4 @@ pycountry
 hachoir==3.4.0
 playwright==1.65.2
 tzdata
+python-multipart
