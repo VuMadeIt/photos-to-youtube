@@ -4,6 +4,7 @@ let videos = [];
 let filter = "all";
 let lastVideoFetch = 0;
 let builtKeys = "";
+let lastCounts = "";
 
 const STATE_LABEL = {
   pending: "Waiting", uploading: "Uploading", uploaded: "Processing", verified: "On YouTube",
@@ -247,7 +248,12 @@ async function tick() {
     status = await api("/api/status");
     renderStatus(status);
     const active = status.pipeline.running || status.photos.busy || status.scan.running;
-    if (Date.now() - lastVideoFetch > (active ? 4000 : 30000)) await refreshVideos();
+    // Refetch right away when totals move, so cards don't lag the counters.
+    const countsKey = JSON.stringify(status.counts);
+    if (countsKey !== lastCounts || Date.now() - lastVideoFetch > (active ? 4000 : 30000)) {
+      lastCounts = countsKey;
+      await refreshVideos();
+    }
   } catch (e) {
     $("phase").textContent = "Can't reach the app. Is the black window still open?";
   }
