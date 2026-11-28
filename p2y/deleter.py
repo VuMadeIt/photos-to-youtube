@@ -161,18 +161,26 @@ class Deleter:
         self.confirm = confirm  # row -> True if the YouTube copy is still there and good
         self.jobs: queue.Queue = queue.Queue()
         self.thread = threading.Thread(target=self._loop, daemon=True)
-        self.state = {"browser": False, "signed_in": False, "busy": None, "current": None, "error": None}
+        self.state = {"browser": False, "signed_in": False, "busy": None, "current": None, "error": None,
+                      "retry_at": None}
         self._pw = None
         self._browser = None
         self._page = None
         self._chrome = None
         self.stop_flag = threading.Event()
+        self._retry_lock = threading.Lock()
+        self._retry_timer: threading.Timer | None = None
         self.thread.start()
 
     def request(self, job: str) -> None:
         self.jobs.put(job)
 
     def stop(self) -> None:
+        with self._retry_lock:
+            if self._retry_timer:
+                self._retry_timer.cancel()
+            self._retry_timer = None
+            self.state["retry_at"] = None
         self.stop_flag.set()
         keep = []
         while True:
@@ -270,11 +278,20 @@ class Deleter:
 
     def _retry_later(self) -> None:
         def again():
-            if not self.stop_flag.is_set() and self.jobs.empty():
-                self.request("delete")
-        timer = threading.Timer(RETRY_CHECK_MIN * 60, again)
-        timer.daemon = True
-        timer.start()
+            with self._retry_lock:
+                if self._retry_timer is not timer:
+                    return  # cancelled by Stop
+                self._retry_timer = None
+                self.state["retry_at"] = None
+                if self.db.get("auto_delete", True) and self.jobs.empty():
+                    self.request("delete")
+
+        with self._retry_lock:
+            timer = threading.Timer(RETRY_CHECK_MIN * 60, again)
+            timer.daemon = True
+            self._retry_timer = timer
+            self.state["retry_at"] = time.time() + RETRY_CHECK_MIN * 60
+            timer.start()
 
     def next_to_remove(self):
         # Photos is searched by file name, so skip names shared with a video that must stay.

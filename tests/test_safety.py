@@ -16,7 +16,7 @@ def _video(name, day):
 
 
 def test_shared_file_names_wait_for_the_other_video(tmp_path, monkeypatch):
-    monkeypatch.setattr(deleter.threading.Thread, "start", lambda self: None)
+    monkeypatch.setattr(deleter.Deleter, "_loop", lambda self: None)
     db = DB(tmp_path / "x.db")
     a, b, c = _video("IMG_0001.MOV", 1), _video("img_0001.mov", 2), _video("IMG_0002.MOV", 3)
     db.upsert_scan([a, b, c], [None] * 3)
@@ -32,7 +32,7 @@ def test_shared_file_names_wait_for_the_other_video(tmp_path, monkeypatch):
 
 
 def test_stop_drops_queued_removals(tmp_path, monkeypatch):
-    monkeypatch.setattr(deleter.threading.Thread, "start", lambda self: None)
+    monkeypatch.setattr(deleter.Deleter, "_loop", lambda self: None)
     d = deleter.Deleter(DB(tmp_path / "x.db"), ActivityLog())
     for job in ("open", "delete", "empty_trash", "delete"):
         d.request(job)
@@ -45,3 +45,32 @@ def test_only_local_app_requests():
     assert local.post("/api/nope").status_code == 403
     assert local.post("/api/nope", headers={"X-P2Y": "1"}).status_code == 404
     assert TestClient(app, base_url="http://evil.example").get("/").status_code == 403
+
+
+def test_stop_cancels_scheduled_retry(tmp_path, monkeypatch):
+    monkeypatch.setattr(deleter.Deleter, "_loop", lambda self: None)
+    monkeypatch.setattr(deleter, "RETRY_CHECK_MIN", 0.002)
+    d = deleter.Deleter(DB(tmp_path / "x.db"), ActivityLog())
+    d._retry_later()
+    assert d.state["retry_at"]
+    d.stop()
+    assert d.state["retry_at"] is None
+    import time
+    time.sleep(0.3)
+    assert d.jobs.empty()
+
+
+def test_retry_skips_when_auto_delete_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(deleter.Deleter, "_loop", lambda self: None)
+    monkeypatch.setattr(deleter, "RETRY_CHECK_MIN", 0.002)
+    db = DB(tmp_path / "x.db")
+    d = deleter.Deleter(db, ActivityLog())
+    d._retry_later()
+    db.set("auto_delete", False)
+    import time
+    time.sleep(0.3)
+    assert d.jobs.empty() and d.state["retry_at"] is None
+    db.set("auto_delete", True)
+    d._retry_later()
+    time.sleep(0.3)
+    assert d.jobs.get_nowait() == "delete"
