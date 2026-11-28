@@ -95,7 +95,7 @@ Delete the `data` folder to start over. That doesn't touch YouTube or Photos.
 
 ## Try it without an account
 
-Set `P2Y_DEMO=1` before starting. A fake YouTube takes the uploads and nothing is deleted.
+Set `P2Y_DEMO=1` before starting. A fake YouTube takes the uploads and nothing is deleted. Demo runs keep their progress in a separate `data-demo` folder.
 
 ## Development
 
