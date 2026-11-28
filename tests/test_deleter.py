@@ -57,3 +57,8 @@ def test_signed_in_url(monkeypatch):
     assert deleter.is_signed_in_url("https://photos.google.com/")
     assert not deleter.is_signed_in_url("https://www.google.com/photos/about/")
     assert not deleter.is_signed_in_url("https://accounts.google.com/signin")
+
+
+def test_skips_when_no_longer_ok(site, page):
+    assert deleter.delete_by_filename(page, "IMG_1234.MOV", still_ok=lambda: False) == "skipped"
+    assert not site.trash
