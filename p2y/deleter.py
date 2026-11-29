@@ -50,8 +50,16 @@ def find_browser() -> str | None:
     return None
 
 
+SIGN_IN_URL = (f"https://accounts.google.com/ServiceLogin?continue={PHOTOS_URL}/"
+               if PHOTOS_URL == "https://photos.google.com" else f"{PHOTOS_URL}/")
+SIGNED_OUT_PATHS = ("/about", "/apps", "/login")
+
+
 def is_signed_in_url(url: str) -> bool:
-    return url.startswith(PHOTOS_URL) and "accounts.google" not in url
+    if not url.startswith(PHOTOS_URL) or "accounts.google" in url:
+        return False
+    path = url[len(PHOTOS_URL):]
+    return not path.startswith(SIGNED_OUT_PATHS)
 
 
 def _filename_visible(page, filename: str, timeout_ms: int = 2500) -> bool:
@@ -273,6 +281,8 @@ class Deleter:
         ok = is_signed_in_url(page.url)
         self.state["signed_in"] = ok
         if not ok:
+            if "accounts.google" not in page.url:
+                page.goto(SIGN_IN_URL)
             self.log.add("Sign in to Google Photos in the Chrome window that opened, then press Start again.", "warn")
         return ok
 
