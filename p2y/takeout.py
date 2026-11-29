@@ -173,7 +173,8 @@ def staged(source: str, staging_dir: Path):
     zpath, member = inside
     shutil.rmtree(staging_dir, ignore_errors=True)
     staging_dir.mkdir(parents=True, exist_ok=True)
-    dest = staging_dir / PurePosixPath(member).name
+    suffix = PurePosixPath(member).suffix.lower()
+    dest = staging_dir / f"video{suffix if suffix in VIDEO_EXTS else ''}"
     try:
         with zipfile.ZipFile(zpath) as zf, zf.open(member) as src, open(dest, "wb") as out:
             shutil.copyfileobj(src, out, 1024 * 1024)

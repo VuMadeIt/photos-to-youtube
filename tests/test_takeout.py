@@ -118,3 +118,12 @@ def test_scans_zips_without_unpacking(tmp_path):
     with takeout.staged(v.path, staging) as f:
         assert f.read_bytes() == b"\0" * 50
     assert not any(staging.iterdir())
+
+
+def test_staged_stays_inside_staging_dir(tmp_path):
+    zpath = tmp_path / "t.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.writestr("Takeout/..\\..\\evil.mp4", b"x")
+    staging = tmp_path / "staging"
+    with takeout.staged(f"{zpath}::Takeout/..\\..\\evil.mp4", staging) as f:
+        assert f.parent == staging and f.name == "video.mp4"
