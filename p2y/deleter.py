@@ -116,7 +116,7 @@ def trash_open_item(page) -> None:
         raise RuntimeError("Photos didn't show the Move to bin confirmation.")
     deadline = time.time() + 10
     while time.time() < deadline:
-        if page.url != before or not page.get_by_role("dialog").count():
+        if page.url != before or not page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible').count():
             return
         page.wait_for_timeout(250)
     raise RuntimeError("Photos didn't confirm the delete.")
