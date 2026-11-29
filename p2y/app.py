@@ -5,10 +5,11 @@ import json
 import os
 import threading
 import webbrowser
+import zipfile
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -183,13 +184,10 @@ def scan(body: ScanBody):
     if s.scan["running"]:
         return {"ok": True}
     s.db.set("takeout_root", str(root))
-    s.scan = {"running": True, "message": "Looking for zip files…", "stats": None}
+    s.scan = {"running": True, "message": "Reading the Takeout files…", "stats": None}
 
     def run():
         try:
-            unpacked = takeout.extract_zips_with_progress(root, lambda m: s.scan.update(message=m))
-            if unpacked:
-                s.log.add(f"Unzipped {len(unpacked)} Takeout file{'s' if len(unpacked) != 1 else ''}.")
             s.scan["message"] = "Finding videos and reading their dates…"
             videos, stats = takeout.scan(root)
             s.scan["message"] = "Looking up places…"
@@ -249,8 +247,18 @@ VIDEO_TYPES = {".mov": "video/mp4", ".m4v": "video/mp4", ".mp4": "video/mp4", ".
 @app.get("/media/{key}")
 def media(key: str):
     row = state().db.video(key)
-    if not row or not Path(row["path"]).exists():
+    if not row or not takeout.source_exists(row["path"]):
         raise HTTPException(404)
+    inside = takeout.split_source(row["path"])
+    if inside:
+        zpath, member = inside
+
+        def chunks():
+            with zipfile.ZipFile(zpath) as zf, zf.open(member) as f:
+                while block := f.read(1024 * 1024):
+                    yield block
+
+        return StreamingResponse(chunks(), media_type=VIDEO_TYPES.get(Path(member).suffix.lower(), "application/octet-stream"))
     path = Path(row["path"])
     return FileResponse(path, media_type=VIDEO_TYPES.get(path.suffix.lower(), "application/octet-stream"))
 

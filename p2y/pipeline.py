@@ -8,7 +8,7 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import places
+from . import config, places, takeout
 from .youtube import QuotaExceeded
 
 VERIFY_EVERY = 45
@@ -43,8 +43,10 @@ class ActivityLog:
 
 
 class Pipeline:
-    def __init__(self, db, youtube_factory, log: ActivityLog, on_verified=lambda: None, sleep=time.sleep):
+    def __init__(self, db, youtube_factory, log: ActivityLog, on_verified=lambda: None, sleep=time.sleep,
+                 staging_dir: Path | None = None):
         self.db = db
+        self.staging_dir = staging_dir or config.DATA_DIR / "staging"
         self.youtube_factory = youtube_factory
         self.log = log
         self.on_verified = on_verified
@@ -166,8 +168,7 @@ class Pipeline:
 
     def upload_one(self, yt, video: dict) -> None:
         key = video["key"]
-        path = Path(video["path"])
-        if not path.exists():
+        if not takeout.source_exists(video["path"]):
             self.db.update(key, state="failed", error="File is missing from the Takeout folder.")
             self.log.add(f"{video['filename']}: file missing, skipped.", "error")
             return
@@ -183,7 +184,10 @@ class Pipeline:
                 self.current["sent"] = sent
 
         try:
-            vid = yt.upload(path, title, desc, dt, on_progress=progress)
+            with takeout.staged(video["path"], self.staging_dir) as path:
+                if video["duration"] is None:
+                    self.db.update(key, duration=takeout.read_duration(path))
+                vid = yt.upload(path, title, desc, dt, on_progress=progress)
         except QuotaExceeded:
             self.db.update(key, state="pending")
             self.current = None
