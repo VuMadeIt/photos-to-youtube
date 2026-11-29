@@ -136,3 +136,22 @@ def test_helpers():
     assert not durations_match(None, 30) and not durations_match(30, None)
     reset = next_quota_reset(datetime(2026, 1, 1, 23, 0, tzinfo=timezone.utc))
     assert reset.hour == 0 and reset.day == 2
+
+
+def test_upload_from_zip_unpacks_one_at_a_time(tmp_path, monkeypatch):
+    import zipfile
+    from p2y import takeout
+    zpath = tmp_path / "takeout-001.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.writestr("Takeout/Google Photos/a.mp4", b"\0" * 10)
+    db = DB(tmp_path / "db.sqlite")
+    v = TakeoutVideo(path=f"{zpath}::Takeout/Google Photos/a.mp4", filename="a.mp4", size=10,
+                     taken_at=datetime(2023, 7, 14, tzinfo=timezone.utc))
+    db.upsert_scan([v], [None])
+    monkeypatch.setattr(takeout, "read_duration", lambda p: 30.0)
+    yt = FakeYT()
+    pipe = Pipeline(db, lambda: yt, ActivityLog(), sleep=lambda s: None, staging_dir=tmp_path / "staging")
+    pipe.upload_one(yt, db.video(v.key))
+    row = db.video(v.key)
+    assert row["state"] == "uploaded" and row["duration"] == 30.0
+    assert not (tmp_path / "staging" / "a.mp4").exists()
