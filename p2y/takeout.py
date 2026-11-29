@@ -180,7 +180,10 @@ def staged(source: str, staging_dir: Path):
             shutil.copyfileobj(src, out, 1024 * 1024)
         yield dest
     finally:
-        dest.unlink(missing_ok=True)
+        try:
+            dest.unlink(missing_ok=True)
+        except OSError:
+            pass  # still held open (Windows); the next staged() clears the folder
 
 
 @dataclass
