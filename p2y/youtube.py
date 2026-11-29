@@ -113,7 +113,7 @@ class YouTube:
                 reason = error_reason(e)
                 if reason in QUOTA_REASONS and reason != "rateLimitExceeded":
                     raise QuotaExceeded(reason) from e
-                if e.resp.status in RETRYABLE_STATUS or reason == "rateLimitExceeded":
+                if e.resp.status in RETRYABLE_STATUS or reason in ("rateLimitExceeded", "SERVICE_UNAVAILABLE"):
                     self.sleep(min(60, 2 ** attempt + random.random()))
                     continue
                 raise
