@@ -41,15 +41,16 @@ class FakePhotos:
 
             def do_GET(self):
                 path = unquote(self.path)
-                if "/photo/" in path:
+                if "/photo/" in path and not path.startswith("/search/search/"):
                     pid = path.rsplit("/", 1)[1]
                     if pid not in fake.items:
                         return self._send("<html>gone</html>")
                     return self._send(PHOTO_PAGE % {"id": pid, "name": fake.items[pid], "date": "Jul 14, 2023"})
                 if path.startswith("/search/"):
                     q = path[len("/search/"):].lower()
-                    links = "".join(f'<a href="./{q}/photo/{i}">x</a>' for i, n in fake.items.items() if q in n.lower())
-                    return self._send(f"<html><body>{links}</body></html>")
+                    # like the real site: a root <base href> and links relative to it
+                    links = "".join(f'<a href="./search/{q}/photo/{i}">x</a>' for i, n in fake.items.items() if q in n.lower())
+                    return self._send(f'<html><head><base href="/"></head><body>{links}</body></html>')
                 if path == "/trash":
                     return self._send(TRASH_PAGE)
                 return self._send("<html><body>Photos</body></html>")

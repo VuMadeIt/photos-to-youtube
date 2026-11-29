@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from urllib.parse import quote, urljoin
+from urllib.parse import quote
 
 from . import config
 
@@ -50,8 +50,16 @@ def find_browser() -> str | None:
     return None
 
 
+SIGN_IN_URL = (f"https://accounts.google.com/ServiceLogin?continue={PHOTOS_URL}/"
+               if PHOTOS_URL == "https://photos.google.com" else f"{PHOTOS_URL}/")
+SIGNED_OUT_PATHS = ("/about", "/apps", "/login")
+
+
 def is_signed_in_url(url: str) -> bool:
-    return url.startswith(PHOTOS_URL) and "accounts.google" not in url
+    if not url.startswith(PHOTOS_URL) or "accounts.google" in url:
+        return False
+    path = url[len(PHOTOS_URL):]
+    return not path.startswith(SIGNED_OUT_PATHS)
 
 
 def _filename_visible(page, filename: str, timeout_ms: int = 2500) -> bool:
@@ -71,7 +79,7 @@ def _filename_visible(page, filename: str, timeout_ms: int = 2500) -> bool:
 
 def shows_file(page, filename: str) -> bool:
     """True when the open item is exactly this file. Opens the info panel if needed."""
-    if _filename_visible(page, filename, 1500):
+    if _filename_visible(page, filename, 3000):
         return True
     page.keyboard.press("i")
     return _filename_visible(page, filename, 3000)
@@ -104,12 +112,13 @@ def photo_links(page, timeout_ms: int = 8000) -> list[str]:
         page.wait_for_selector('a[href*="/photo/"]', timeout=timeout_ms)
     except Exception:
         return []
-    hrefs = page.eval_on_selector_all('a[href*="/photo/"]', "els => els.map(e => e.getAttribute('href'))")
+    # e.href resolves against the page's <base href>, which Google Photos sets to the site root
+    hrefs = page.eval_on_selector_all('a[href*="/photo/"]', "els => els.map(e => e.href)")
     seen, out = set(), []
     for h in hrefs:
         if h and h not in seen:
             seen.add(h)
-            out.append(urljoin(page.url, h))
+            out.append(h)
     return out[:8]
 
 
@@ -273,6 +282,8 @@ class Deleter:
         ok = is_signed_in_url(page.url)
         self.state["signed_in"] = ok
         if not ok:
+            if "accounts.google" not in page.url:
+                page.goto(SIGN_IN_URL)
             self.log.add("Sign in to Google Photos in the Chrome window that opened, then press Start again.", "warn")
         return ok
 

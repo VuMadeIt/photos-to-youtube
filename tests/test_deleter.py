@@ -62,3 +62,13 @@ def test_signed_in_url(monkeypatch):
 def test_skips_when_no_longer_ok(site, page):
     assert deleter.delete_by_filename(page, "IMG_1234.MOV", still_ok=lambda: False) == "skipped"
     assert not site.trash
+
+
+def test_signed_out_photos_pages_are_not_signed_in():
+    from p2y import deleter
+    base = deleter.PHOTOS_URL
+    assert deleter.is_signed_in_url(f"{base}/")
+    assert deleter.is_signed_in_url(f"{base}/search/a.mp4")
+    assert not deleter.is_signed_in_url(f"{base}/about")
+    assert not deleter.is_signed_in_url(f"{base}/apps?referrer=ABOUT")
+    assert not deleter.is_signed_in_url("https://accounts.google.com/ServiceLogin")
