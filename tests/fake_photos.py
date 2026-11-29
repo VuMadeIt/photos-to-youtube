@@ -7,6 +7,7 @@ from urllib.parse import unquote
 PHOTO_PAGE = """<!doctype html><html><body>
 <button aria-label="Share">s</button><button aria-label="Delete">🗑</button>
 <aside id="info" hidden><h2>Info</h2><div>%(date)s</div><div class="name">%(name)s</div></aside>
+<div role="dialog" hidden><button>Move to trash</button></div>
 <div id="dlg" role="dialog" hidden><p>Move to trash?</p><button>Cancel</button><button id="ok">Move to trash</button></div>
 <script>
 document.addEventListener('keydown', e => { if (e.key === 'i') info.hidden = !info.hidden; });
