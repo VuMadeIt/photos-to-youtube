@@ -97,10 +97,24 @@ def test_missing_sidecar_falls_back_to_mtime(tmp_path):
     assert int(videos[0].taken_at.timestamp()) == 1500000000
 
 
-def test_extract_zips_once(tmp_path):
+def test_scans_zips_without_unpacking(tmp_path):
+    folder = "Takeout/Google Photos/Photos from 2019"
     with zipfile.ZipFile(tmp_path / "takeout-001.zip", "w") as zf:
-        zf.writestr("Takeout/Google Photos/Photos from 2018/a.mp4", b"\0" * 10)
-    assert takeout.extract_zips(tmp_path) == [tmp_path / "takeout-001.zip"]
-    assert takeout.extract_zips(tmp_path) == []
-    videos, _ = takeout.scan(tmp_path, probe_duration=_durations({}))
-    assert len(videos) == 1
+        zf.writestr(f"{folder}/clip.mp4", b"\0" * 50)
+        zf.writestr(f"{folder}/IMG_9.HEIC", b"\0")
+        zf.writestr(f"{folder}/IMG_9.MOV", b"\0" * 5)
+    with zipfile.ZipFile(tmp_path / "takeout-002.zip", "w") as zf:
+        zf.writestr(f"{folder}/clip.mp4.supplemental-metadata.json", json.dumps({
+            "title": "clip.mp4", "photoTakenTime": {"timestamp": "1560000000"},
+            "geoData": {"latitude": 43.65, "longitude": -79.38}}))
+    videos, stats = takeout.scan(tmp_path, probe_duration=_durations({"IMG_9.MOV": 2.0}))
+    assert not (tmp_path / "extracted").exists()
+    assert stats["motion_photos"] == 1
+    [v] = videos
+    assert v.filename == "clip.mp4" and v.size == 50 and v.latitude == 43.65 and v.duration is None
+    assert int(v.taken_at.timestamp()) == 1560000000
+    assert takeout.source_exists(v.path)
+    staging = tmp_path / "staging"
+    with takeout.staged(v.path, staging) as f:
+        assert f.read_bytes() == b"\0" * 50
+    assert not any(staging.iterdir())
