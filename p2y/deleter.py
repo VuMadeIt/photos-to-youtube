@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from urllib.parse import quote, urljoin
+from urllib.parse import quote
 
 from . import config
 
@@ -79,7 +79,7 @@ def _filename_visible(page, filename: str, timeout_ms: int = 2500) -> bool:
 
 def shows_file(page, filename: str) -> bool:
     """True when the open item is exactly this file. Opens the info panel if needed."""
-    if _filename_visible(page, filename, 1500):
+    if _filename_visible(page, filename, 3000):
         return True
     page.keyboard.press("i")
     return _filename_visible(page, filename, 3000)
@@ -112,12 +112,13 @@ def photo_links(page, timeout_ms: int = 8000) -> list[str]:
         page.wait_for_selector('a[href*="/photo/"]', timeout=timeout_ms)
     except Exception:
         return []
-    hrefs = page.eval_on_selector_all('a[href*="/photo/"]', "els => els.map(e => e.getAttribute('href'))")
+    # e.href resolves against the page's <base href>, which Google Photos sets to the site root
+    hrefs = page.eval_on_selector_all('a[href*="/photo/"]', "els => els.map(e => e.href)")
     seen, out = set(), []
     for h in hrefs:
         if h and h not in seen:
             seen.add(h)
-            out.append(urljoin(page.url, h))
+            out.append(h)
     return out[:8]
 
 
