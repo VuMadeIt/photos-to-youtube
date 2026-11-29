@@ -311,7 +311,7 @@ class Deleter:
                              AND NOT EXISTS (SELECT 1 FROM videos o WHERE o.key<>v.key
                                  AND LOWER(o.filename)=LOWER(v.filename)
                                  AND (o.keep=1 OR o.state NOT IN ('verified','deleted')))
-                             ORDER BY taken_at LIMIT 1""", (MAX_ATTEMPTS,))
+                             ORDER BY size DESC, taken_at LIMIT 1""", (MAX_ATTEMPTS,))
 
     def _delete_all(self) -> None:
         self._ensure_page()
