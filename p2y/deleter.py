@@ -85,6 +85,22 @@ def shows_file(page, filename: str) -> bool:
     return _filename_visible(page, filename, 3000)
 
 
+def _click_visible(loc, name: re.Pattern, seconds: float) -> bool:
+    """Click the first visible element whose text matches; Photos keeps old hidden dialogs in the page."""
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        try:
+            for i in range(loc.count()):
+                el = loc.nth(i)
+                if el.is_visible() and name.match(el.inner_text().strip()):
+                    el.click()
+                    return True
+        except Exception:
+            pass
+        loc.page.wait_for_timeout(250)
+    return False
+
+
 def trash_open_item(page) -> None:
     before = page.url
     button = page.get_by_role("button", name=DELETE_BUTTON)
@@ -96,9 +112,8 @@ def trash_open_item(page) -> None:
             break
     if not clicked:
         page.keyboard.press("#")
-    confirm = page.get_by_role("dialog").get_by_role("button", name=CONFIRM_BUTTON)
-    confirm.first.wait_for(state="visible", timeout=8000)
-    confirm.first.click()
+    if not _click_visible(page.locator('[role="dialog"] button, [role="alertdialog"] button'), CONFIRM_BUTTON, 8):
+        raise RuntimeError("Photos didn't show the Move to bin confirmation.")
     deadline = time.time() + 10
     while time.time() < deadline:
         if page.url != before or not page.get_by_role("dialog").count():
@@ -130,14 +145,14 @@ def delete_by_filename(page, filename: str, still_ok=None) -> str:
         queries.append(stem)
     links: list[str] = []
     for q in queries:
-        page.goto(f"{PHOTOS_URL}/search/{quote(q)}")
+        page.goto(f"{PHOTOS_URL}/search/{quote(q)}", wait_until="domcontentloaded")
         links = photo_links(page)
         if links:
             break
     if not links:
         return "not_found"
     for link in links:
-        page.goto(link)
+        page.goto(link, wait_until="domcontentloaded")
         if shows_file(page, filename):
             if still_ok and not still_ok():
                 return "skipped"
