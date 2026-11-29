@@ -211,8 +211,10 @@ class _Entry:
 
 
 def _entries(root: Path, zips: list[zipfile.ZipFile]):
+    has_zips = any(root.glob("*.zip"))
     for p in root.rglob("*"):
-        if p.is_file() and p.suffix.lower() != ".zip" and "extracted" not in p.relative_to(root).parts[:1]:
+        old_unzip = has_zips and p.relative_to(root).parts[0] == "extracted"
+        if p.is_file() and p.suffix.lower() != ".zip" and not old_unzip:
             st = p.stat()
             yield _Entry(p.name, p.parent.relative_to(root).as_posix(), st.st_size, st.st_mtime, str(p))
     for zpath in sorted(root.glob("*.zip")):
