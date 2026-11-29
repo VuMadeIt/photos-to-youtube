@@ -139,7 +139,7 @@ class Pipeline:
             if self.verify(yt):
                 return True
 
-        video = self.db.one("SELECT * FROM videos WHERE state='pending' ORDER BY taken_at LIMIT 1")
+        video = self.db.one("SELECT * FROM videos WHERE state='pending' ORDER BY size DESC, taken_at LIMIT 1")
         if video:
             self.phase = "uploading"
             self.upload_one(yt, video)
