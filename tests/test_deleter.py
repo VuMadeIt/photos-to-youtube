@@ -72,3 +72,17 @@ def test_signed_out_photos_pages_are_not_signed_in():
     assert not deleter.is_signed_in_url(f"{base}/about")
     assert not deleter.is_signed_in_url(f"{base}/apps?referrer=ABOUT")
     assert not deleter.is_signed_in_url("https://accounts.google.com/ServiceLogin")
+
+
+def test_direct_link_finds_what_search_misses(site, page):
+    site.items["c1"] = "20220807_065156_99.mp4"
+    site.unsearchable.add("c1")
+    url = "https://photos.google.com/photo/c1"
+    assert deleter.delete_by_filename(page, "20220807_065156_99.mp4", photos_url=url) == "deleted"
+    assert set(site.trash) == {"c1"}
+
+
+def test_direct_link_to_another_file_falls_back_to_search(site, page):
+    url = "https://photos.google.com/photo/a2"
+    assert deleter.delete_by_filename(page, "IMG_1234.MOV", photos_url=url) == "deleted"
+    assert set(site.trash) == {"a1"}

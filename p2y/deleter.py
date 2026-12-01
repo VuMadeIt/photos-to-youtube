@@ -137,8 +137,31 @@ def photo_links(page, timeout_ms: int = 8000) -> list[str]:
     return out[:8]
 
 
-def delete_by_filename(page, filename: str, still_ok=None) -> str:
-    """Returns 'deleted', 'not_found', 'no_match' or 'skipped' (still_ok() said no right before trashing)."""
+def _open_and_trash(page, link: str, filename: str, still_ok) -> str | None:
+    page.goto(link, wait_until="domcontentloaded")
+    if not shows_file(page, filename):
+        return None
+    if still_ok and not still_ok():
+        return "skipped"
+    trash_open_item(page)
+    return "deleted"
+
+
+def direct_link(photos_url: str | None) -> str | None:
+    """The item's own page from the Takeout sidecar, e.g. https://photos.google.com/photo/AF1Qip..."""
+    if not photos_url or "/photo/" not in photos_url:
+        return None
+    return f"{PHOTOS_URL}/photo/{photos_url.rsplit('/photo/', 1)[1]}"
+
+
+def delete_by_filename(page, filename: str, still_ok=None, photos_url: str | None = None) -> str:
+    """Returns 'deleted', 'not_found', 'no_match' or 'skipped' (still_ok() said no right before trashing).
+    Opens the item's Takeout link first; falls back to searching Photos by file name."""
+    link = direct_link(photos_url)
+    if link:
+        result = _open_and_trash(page, link, filename, still_ok)
+        if result:
+            return result
     queries = [filename]
     stem = Path(filename).stem
     if stem and stem != filename:
@@ -152,12 +175,9 @@ def delete_by_filename(page, filename: str, still_ok=None) -> str:
     if not links:
         return "not_found"
     for link in links:
-        page.goto(link, wait_until="domcontentloaded")
-        if shows_file(page, filename):
-            if still_ok and not still_ok():
-                return "skipped"
-            trash_open_item(page)
-            return "deleted"
+        result = _open_and_trash(page, link, filename, still_ok)
+        if result:
+            return result
     return "no_match"
 
 
@@ -354,7 +374,7 @@ class Deleter:
                 return bool(r) and r["state"] == "verified" and not r["keep"] and not self.stop_flag.is_set()
 
             try:
-                result = delete_by_filename(self._page, row["filename"], still_ok)
+                result = delete_by_filename(self._page, row["filename"], still_ok, row.get("photos_url"))
             except Exception as e:
                 result = f"error: {e}"
             if result == "skipped":

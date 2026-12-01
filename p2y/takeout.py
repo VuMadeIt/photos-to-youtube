@@ -38,6 +38,7 @@ class TakeoutVideo:
     duration: float | None = None
     albums: list[str] = field(default_factory=list)
     folder: str = ""
+    photos_url: str | None = None
 
     @property
     def key(self) -> str:
@@ -295,13 +296,16 @@ def _scan(root, probe_duration, stats, zips):
             if taken is None:
                 taken = datetime.fromtimestamp(f.mtime, tz=timezone.utc)
             original = meta.get("title") or f.name
+            url = meta.get("url")
             video = TakeoutVideo(
                 path=f.source if f.zf else Path(f.source), filename=original, size=f.size, taken_at=taken,
                 latitude=lat, longitude=lon, duration=duration, folder=folder,
+                photos_url=url if isinstance(url, str) and "/photo/" in url else None,
             )
             existing = found.get(video.key)
             if existing:
                 stats["duplicates"] += 1
+                existing.photos_url = existing.photos_url or video.photos_url
                 if album and album not in existing.albums:
                     existing.albums.append(album)
                 if _album_name(existing.folder) and not album:

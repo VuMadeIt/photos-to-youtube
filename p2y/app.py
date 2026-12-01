@@ -271,6 +271,7 @@ def start():
     if not s.db.counts()["total"]:
         raise HTTPException(400, "Scan your Takeout folder first.")
     s.pipeline.start()
+    s.db.execute("UPDATE videos SET delete_attempts=0 WHERE state='verified'")
     if s.db.get("auto_delete", True) and not DEMO:
         s.deleter.request("open")
         s.deleter.request("delete")
