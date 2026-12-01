@@ -24,6 +24,7 @@ ok.onclick = async () => { await fetch('/api/empty', {method:'POST'}); dlg.hidde
 class FakePhotos:
     def __init__(self, items):
         self.items = dict(items)  # id -> filename
+        self.unsearchable: set[str] = set()
         self.trash = {}
         self.emptied = False
         fake = self
@@ -50,7 +51,8 @@ class FakePhotos:
                 if path.startswith("/search/"):
                     q = path[len("/search/"):].lower()
                     # like the real site: a root <base href> and links relative to it
-                    links = "".join(f'<a href="./search/{q}/photo/{i}">x</a>' for i, n in fake.items.items() if q in n.lower())
+                    links = "".join(f'<a href="./search/{q}/photo/{i}">x</a>' for i, n in fake.items.items()
+                                    if q in n.lower() and i not in fake.unsearchable)
                     return self._send(f'<html><head><base href="/"></head><body>{links}</body></html>')
                 if path == "/trash":
                     return self._send(TRASH_PAGE)
