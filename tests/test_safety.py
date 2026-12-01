@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from p2y import deleter
 from p2y.app import app
-from p2y.db import DB
+from p2y.db import DB, IN_BIN
 from p2y.pipeline import ActivityLog
 from p2y.takeout import TakeoutVideo
 
@@ -74,3 +74,18 @@ def test_retry_skips_when_auto_delete_off(tmp_path, monkeypatch):
     d._retry_later()
     time.sleep(0.3)
     assert d.jobs.get_nowait() == "delete"
+
+
+def test_videos_already_in_the_photos_bin(tmp_path, monkeypatch):
+    monkeypatch.setattr(deleter.Deleter, "_loop", lambda self: None)
+    db = DB(tmp_path / "x.db")
+    binned = TakeoutVideo(path="C:\\t.zip::Takeout/Google Photos/Bin/IMG_1225.MOV", filename="IMG_1225.MOV", size=9)
+    kept = _video("IMG_0001.MOV", 1)
+    db.upsert_scan([binned, kept], [None] * 2)
+    assert db.one(f"SELECT key FROM videos WHERE state='pending' ORDER BY {IN_BIN}, size DESC")["key"] == kept.key
+    for v in (binned, kept):
+        db.update(v.key, state="verified", youtube_id="y" + v.key)
+    d = deleter.Deleter(db, ActivityLog())
+    d.mark_already_binned()
+    assert db.video(binned.key)["state"] == "deleted"
+    assert d.next_to_remove()["key"] == kept.key

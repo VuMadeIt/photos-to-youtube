@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS kv (
 
 # pending -> uploading -> uploaded -> verified -> deleted
 # side exits: failed, restricted (blocked or claimed region lock), rejected (YouTube refused it)
+# Takeout puts videos that were already in the Photos bin in a Bin (or Trash) folder.
+IN_BIN = ("(REPLACE(path, '\\', '/') LIKE '%/Google Photos/Bin/%'"
+          " OR REPLACE(path, '\\', '/') LIKE '%/Google Photos/Trash/%')")
 STATES = ("pending", "uploading", "uploaded", "verified", "deleted", "failed", "restricted", "rejected")
 
 

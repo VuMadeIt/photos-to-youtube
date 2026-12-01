@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config, places, takeout
+from .db import IN_BIN
 from .youtube import QuotaExceeded
 
 VERIFY_EVERY = 45
@@ -139,7 +140,7 @@ class Pipeline:
             if self.verify(yt):
                 return True
 
-        video = self.db.one("SELECT * FROM videos WHERE state='pending' ORDER BY size DESC, taken_at LIMIT 1")
+        video = self.db.one(f"SELECT * FROM videos WHERE state='pending' ORDER BY {IN_BIN}, size DESC, taken_at LIMIT 1")
         if video:
             self.phase = "uploading"
             self.upload_one(yt, video)
