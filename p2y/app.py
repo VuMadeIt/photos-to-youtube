@@ -206,7 +206,7 @@ def run_scan(s: State, root: Path) -> None:
         except Exception as e:
             s.scan = {"running": False, "message": None, "stats": None, "error": str(e)}
             s.log.add(f"Scan failed: {e}", "error")
-        else:
+        finally:
             if s.db.get("running") and s.db.get("auto_delete", True) and not DEMO:
                 s.deleter.request("open")
                 s.deleter.request("delete")
