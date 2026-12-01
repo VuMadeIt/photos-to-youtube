@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import config
+from .db import IN_BIN
 
 PHOTOS_URL = os.environ.get("P2Y_PHOTOS_URL", "https://photos.google.com").rstrip("/")
 MAX_ATTEMPTS = 2
@@ -347,6 +348,12 @@ class Deleter:
             self.state["retry_at"] = time.time() + minutes * 60
             timer.start()
 
+    def mark_already_binned(self) -> None:
+        """Videos that were in the Photos bin when the Takeout was made aren't in the library, so there's nothing to open."""
+        for r in self.db.all(f"SELECT key, filename FROM videos WHERE state='verified' AND keep=0 AND {IN_BIN}"):
+            self.db.update(r["key"], state="deleted", error=None)
+            self.log.add(f"{r['filename']} was already in your Photos bin. It's on YouTube now.")
+
     def next_to_remove(self):
         # Photos is searched by file name, so skip names shared with a video that must stay.
         return self.db.one("""SELECT * FROM videos v WHERE state='verified' AND keep=0
@@ -361,6 +368,7 @@ class Deleter:
         if not self._check_signed_in():
             return
         while not self.stop_flag.is_set():
+            self.mark_already_binned()
             row = self.next_to_remove()
             if not row:
                 if self.db.one("""SELECT 1 FROM videos WHERE state='verified' AND keep=0
