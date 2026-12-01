@@ -208,6 +208,7 @@ def run_scan(s: State, root: Path) -> None:
             s.log.add(f"Scan failed: {e}", "error")
         else:
             if s.db.get("running") and s.db.get("auto_delete", True) and not DEMO:
+                s.deleter.request("open")
                 s.deleter.request("delete")
 
     threading.Thread(target=run, daemon=True).start()
@@ -282,10 +283,10 @@ def start():
     return {"ok": True}
 
 
-def start_all(s: State) -> None:
+def start_all(s: State, remove: bool = True) -> None:
     s.pipeline.start()
     s.db.execute("UPDATE videos SET delete_attempts=0 WHERE state='verified'")
-    if s.db.get("auto_delete", True) and not DEMO:
+    if remove and s.db.get("auto_delete", True) and not DEMO:
         s.deleter.request("open")
         s.deleter.request("delete")
 
@@ -294,12 +295,14 @@ def resume_on_launch() -> None:
     """After a restart: fill in any missing Photos links from the Takeout, and carry on if it was running."""
     s = state()
     root = s.db.get("takeout_root")
-    if root and Path(root).is_dir() and s.db.one("SELECT 1 FROM videos WHERE photos_url IS NULL AND state<>'deleted'"):
+    rescan = bool(root and Path(root).is_dir()
+                  and s.db.one("SELECT 1 FROM videos WHERE photos_url IS NULL AND state<>'deleted'"))
+    if rescan:
         s.log.add("Reading each video's Photos link from the Takeout.")
         run_scan(s, Path(root))
     if s.db.get("running") and (DEMO or config.TOKEN_PATH.exists()) and s.db.counts()["total"]:
         s.log.add("Picking up where it left off.")
-        start_all(s)
+        start_all(s, remove=not rescan)  # the scan starts removal once the links are back
 
 
 @app.post("/api/stop")
@@ -333,9 +336,16 @@ def retry():
 
 
 def main():
+    import socket
+
     import uvicorn
 
     url = f"http://localhost:{config.PORT}"
+    with socket.socket() as probe:
+        if probe.connect_ex(("127.0.0.1", config.PORT)) == 0:
+            print(f"\n  Photos to YouTube is already running at {url}\n")
+            webbrowser.open(url)
+            return
     threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     threading.Timer(2.0, resume_on_launch).start()
     print(f"\n  Photos to YouTube is running at {url}\n  Keep this window open. Close it to stop.\n")
