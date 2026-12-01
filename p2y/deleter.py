@@ -22,6 +22,7 @@ from . import config
 PHOTOS_URL = os.environ.get("P2Y_PHOTOS_URL", "https://photos.google.com").rstrip("/")
 MAX_ATTEMPTS = 2
 RETRY_CHECK_MIN = 15
+RETRY_MISSED_MIN = 60
 
 DELETE_BUTTON = re.compile(r"^(delete|move to (trash|bin)|trash|bin)$", re.IGNORECASE)
 CONFIRM_BUTTON = re.compile(r"^(move to (trash|bin)|delete|remove)$", re.IGNORECASE)
@@ -221,11 +222,11 @@ class Deleter:
 
     def stop(self) -> None:
         with self._retry_lock:
+            self.stop_flag.set()
             if self._retry_timer:
                 self._retry_timer.cancel()
             self._retry_timer = None
             self.state["retry_at"] = None
-        self.stop_flag.set()
         keep = []
         while True:
             try:
@@ -322,21 +323,28 @@ class Deleter:
             self.log.add("Sign in to Google Photos in the Chrome window that opened, then press Start again.", "warn")
         return ok
 
-    def _retry_later(self) -> None:
+    def _retry_later(self, minutes: float | None = None, reset_attempts: bool = False) -> None:
+        minutes = minutes or RETRY_CHECK_MIN
         def again():
             with self._retry_lock:
                 if self._retry_timer is not timer:
                     return  # cancelled by Stop
                 self._retry_timer = None
                 self.state["retry_at"] = None
+                if reset_attempts:
+                    self.db.execute("UPDATE videos SET delete_attempts=0 WHERE state='verified'")
                 if self.db.get("auto_delete", True) and self.jobs.empty():
                     self.request("delete")
 
         with self._retry_lock:
-            timer = threading.Timer(RETRY_CHECK_MIN * 60, again)
+            if self.stop_flag.is_set():
+                return
+            if self._retry_timer:
+                self._retry_timer.cancel()
+            timer = threading.Timer(minutes * 60, again)
             timer.daemon = True
             self._retry_timer = timer
-            self.state["retry_at"] = time.time() + RETRY_CHECK_MIN * 60
+            self.state["retry_at"] = time.time() + minutes * 60
             timer.start()
 
     def next_to_remove(self):
@@ -355,6 +363,9 @@ class Deleter:
         while not self.stop_flag.is_set():
             row = self.next_to_remove()
             if not row:
+                if self.db.one("""SELECT 1 FROM videos WHERE state='verified' AND keep=0
+                                  AND COALESCE(delete_attempts,0) >= ?""", (MAX_ATTEMPTS,)):
+                    self._retry_later(RETRY_MISSED_MIN, reset_attempts=True)
                 return
             self.state["current"] = row["filename"]
             if self.confirm:

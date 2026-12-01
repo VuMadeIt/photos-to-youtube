@@ -36,7 +36,7 @@ When you sign in later, Google warns that the app isn't verified. That's expecte
 ## 3. Run it
 
 1. Download this project (**Code → Download ZIP**) and unzip it somewhere.
-2. Double-click **`start.bat`**. The first run installs what it needs, including Python if it's missing. Then it opens the app in your browser at `http://localhost:8765`.
+2. Double-click **`start.bat`**. The first run installs what it needs, including Python if it's missing. Then it opens the app in your browser at `http://localhost:8765`. It also adds itself to Windows startup, so a restart doesn't stop the cleanup: it reopens and carries on. To turn that off, delete `Photos to YouTube.bat` from the folder that `Win+R` → `shell:startup` opens.
 3. In the app:
    1. **Connect YouTube:** choose your key file, then sign in.
    2. **Find your videos:** pick your Takeout folder and click **Scan folder**.

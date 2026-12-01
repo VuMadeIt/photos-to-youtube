@@ -184,6 +184,11 @@ def scan(body: ScanBody):
     if s.scan["running"]:
         return {"ok": True}
     s.db.set("takeout_root", str(root))
+    run_scan(s, root)
+    return {"ok": True}
+
+
+def run_scan(s: State, root: Path) -> None:
     s.scan = {"running": True, "message": "Reading the Takeout files…", "stats": None}
 
     def run():
@@ -201,9 +206,12 @@ def scan(body: ScanBody):
         except Exception as e:
             s.scan = {"running": False, "message": None, "stats": None, "error": str(e)}
             s.log.add(f"Scan failed: {e}", "error")
+        finally:
+            if s.db.get("running") and s.db.get("auto_delete", True) and not DEMO:
+                s.deleter.request("open")
+                s.deleter.request("delete")
 
     threading.Thread(target=run, daemon=True).start()
-    return {"ok": True}
 
 
 @app.get("/api/videos")
@@ -270,17 +278,37 @@ def start():
         raise HTTPException(400, "Connect YouTube first.")
     if not s.db.counts()["total"]:
         raise HTTPException(400, "Scan your Takeout folder first.")
+    s.db.set("running", True)
+    start_all(s)
+    return {"ok": True}
+
+
+def start_all(s: State, remove: bool = True) -> None:
     s.pipeline.start()
     s.db.execute("UPDATE videos SET delete_attempts=0 WHERE state='verified'")
-    if s.db.get("auto_delete", True) and not DEMO:
+    if remove and s.db.get("auto_delete", True) and not DEMO:
         s.deleter.request("open")
         s.deleter.request("delete")
-    return {"ok": True}
+
+
+def resume_on_launch() -> None:
+    """After a restart: fill in any missing Photos links from the Takeout, and carry on if it was running."""
+    s = state()
+    root = s.db.get("takeout_root")
+    rescan = bool(root and Path(root).is_dir()
+                  and s.db.one("SELECT 1 FROM videos WHERE photos_url IS NULL AND state<>'deleted'"))
+    if rescan:
+        s.log.add("Reading each video's Photos link from the Takeout.")
+        run_scan(s, Path(root))
+    if s.db.get("running") and (DEMO or config.TOKEN_PATH.exists()) and s.db.counts()["total"]:
+        s.log.add("Picking up where it left off.")
+        start_all(s, remove=not rescan)  # the scan starts removal once the links are back
 
 
 @app.post("/api/stop")
 def stop():
     s = state()
+    s.db.set("running", False)
     s.pipeline.stop()
     s.deleter.stop()
     s.log.add("Stopping after the current step.")
@@ -308,10 +336,18 @@ def retry():
 
 
 def main():
+    import socket
+
     import uvicorn
 
     url = f"http://localhost:{config.PORT}"
+    with socket.socket() as probe:
+        if probe.connect_ex(("127.0.0.1", config.PORT)) == 0:
+            print(f"\n  Photos to YouTube is already running at {url}\n")
+            webbrowser.open(url)
+            return
     threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    threading.Timer(2.0, resume_on_launch).start()
     print(f"\n  Photos to YouTube is running at {url}\n  Keep this window open. Close it to stop.\n")
     uvicorn.run(app, host="127.0.0.1", port=config.PORT, log_level="warning")
 
