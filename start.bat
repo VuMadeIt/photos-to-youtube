@@ -19,6 +19,9 @@ if not exist ".venv\Scripts\python.exe" (
   %PY% -m venv .venv || goto :fail
 )
 ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt || goto :fail
+rem Start with Windows so a restart doesn't stop the cleanup. Delete this file to turn that off.
+set "AUTOSTART=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Photos to YouTube.bat"
+if not exist "%AUTOSTART%" > "%AUTOSTART%" echo @start "Photos to YouTube" /min cmd /c ""%~f0""
 ".venv\Scripts\python.exe" -m p2y
 pause
 exit /b
