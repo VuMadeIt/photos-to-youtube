@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS videos (
     yt_duration REAL,
     error TEXT,
     uploaded_bytes INTEGER DEFAULT 0,
-    delete_attempts INTEGER DEFAULT 0
+    delete_attempts INTEGER DEFAULT 0,
+    photos_url TEXT
 );
 CREATE TABLE IF NOT EXISTS playlists (
     title TEXT PRIMARY KEY,
@@ -54,6 +55,9 @@ class DB:
         self.lock = threading.RLock()
         with self.lock:
             self.conn.executescript(SCHEMA)
+            cols = {r[1] for r in self.conn.execute("PRAGMA table_info(videos)")}
+            if "photos_url" not in cols:
+                self.conn.execute("ALTER TABLE videos ADD COLUMN photos_url TEXT")
             self.conn.execute("UPDATE videos SET state='pending', uploaded_bytes=0 WHERE state='uploading'")
             self.conn.commit()
 
@@ -85,14 +89,16 @@ class DB:
             known = {r[0] for r in self.conn.execute("SELECT key FROM videos")}
             for v, place in zip(videos, places):
                 if v.key in known:
-                    self.conn.execute("UPDATE videos SET path=? WHERE key=?", (str(v.path), v.key))
+                    self.conn.execute("UPDATE videos SET path=?, photos_url=COALESCE(?, photos_url) WHERE key=?",
+                                      (str(v.path), v.photos_url, v.key))
                     continue
                 self.conn.execute(
-                    """INSERT INTO videos(key, path, filename, size, taken_at, lat, lon, duration, albums, place)
-                       VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    """INSERT INTO videos(key, path, filename, size, taken_at, lat, lon, duration, albums, place, photos_url)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                     (v.key, str(v.path), v.filename, v.size,
                      int(v.taken_at.timestamp()) if v.taken_at else None,
-                     v.latitude, v.longitude, v.duration, json.dumps(v.albums), place),
+                     v.latitude, v.longitude, v.duration, json.dumps(v.albums), place,
+                     getattr(v, "photos_url", None)),
                 )
                 new += 1
             self.conn.commit()

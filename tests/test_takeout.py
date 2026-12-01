@@ -127,3 +127,15 @@ def test_staged_stays_inside_staging_dir(tmp_path):
     staging = tmp_path / "staging"
     with takeout.staged(f"{zpath}::Takeout/..\\..\\evil.mp4", staging) as f:
         assert f.parent == staging and f.name == "video.mp4"
+
+
+def test_keeps_photos_link_from_sidecar(tmp_path):
+    year = tmp_path / "Takeout" / "Google Photos" / "Photos from 2022"
+    year.mkdir(parents=True)
+    _video(year / "20220807_065156_99.mp4")
+    (year / "20220807_065156_99.mp4.supplemental-metadata.json").write_text(json.dumps({
+        "title": "20220807_065156_99.mp4", "photoTakenTime": {"timestamp": "1659869516"},
+        "url": "https://photos.google.com/photo/AF1QipMYiy6",
+    }))
+    videos, _ = takeout.scan(tmp_path, probe_duration=_durations({}))
+    assert videos[0].photos_url == "https://photos.google.com/photo/AF1QipMYiy6"
