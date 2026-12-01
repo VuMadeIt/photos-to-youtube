@@ -222,11 +222,11 @@ class Deleter:
 
     def stop(self) -> None:
         with self._retry_lock:
+            self.stop_flag.set()
             if self._retry_timer:
                 self._retry_timer.cancel()
             self._retry_timer = None
             self.state["retry_at"] = None
-        self.stop_flag.set()
         keep = []
         while True:
             try:
@@ -337,6 +337,8 @@ class Deleter:
                     self.request("delete")
 
         with self._retry_lock:
+            if self.stop_flag.is_set():
+                return
             if self._retry_timer:
                 self._retry_timer.cancel()
             timer = threading.Timer(minutes * 60, again)
