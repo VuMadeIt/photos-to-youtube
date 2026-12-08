@@ -24,6 +24,15 @@ class NotConnected(Exception):
     pass
 
 
+def is_signin_expired(err: Exception) -> bool:
+    """Google ended the login (it does this after 7 days while the OAuth key is in Testing)."""
+    try:
+        from google.auth.exceptions import RefreshError
+    except ImportError:
+        RefreshError = ()
+    return isinstance(err, RefreshError) or "invalid_grant" in str(err)
+
+
 def next_quota_reset(now: datetime | None = None) -> datetime:
     """YouTube quotas reset at midnight Pacific time."""
     pacific = ZoneInfo("America/Los_Angeles")

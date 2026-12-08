@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import config, places, takeout
 from .db import IN_BIN
-from .youtube import QuotaExceeded
+from .youtube import QuotaExceeded, is_signin_expired
 
 VERIFY_EVERY = 45
 
@@ -45,12 +45,13 @@ class ActivityLog:
 
 class Pipeline:
     def __init__(self, db, youtube_factory, log: ActivityLog, on_verified=lambda: None, sleep=time.sleep,
-                 staging_dir: Path | None = None):
+                 staging_dir: Path | None = None, on_signed_out=lambda: None):
         self.db = db
         self.staging_dir = staging_dir or config.DATA_DIR / "staging"
         self.youtube_factory = youtube_factory
         self.log = log
         self.on_verified = on_verified
+        self.on_signed_out = on_signed_out
         self.sleep = sleep
         self.thread: threading.Thread | None = None
         self.stop_flag = threading.Event()
@@ -93,7 +94,7 @@ class Pipeline:
         finally:
             if self.stop_flag.is_set():
                 self.phase = "stopped"
-            elif self.phase != "done":
+            elif self.phase not in ("done", "signin"):
                 self.phase = "idle"
             self.current = None
 
@@ -121,6 +122,13 @@ class Pipeline:
             except QuotaExceeded as e:
                 self._pause_for_quota(str(e))
                 continue
+            except Exception as e:
+                if not is_signin_expired(e):
+                    raise
+                self.phase = "signin"
+                self.on_signed_out()
+                self.log.add("Google signed the app out of YouTube. Click Sign in with Google and it carries on.", "warn")
+                return
             if did_work == "done":
                 self.phase = "done"
                 problems = self.db.one("SELECT COUNT(*) n FROM videos WHERE state IN ('failed','restricted','rejected')")["n"]
@@ -189,11 +197,11 @@ class Pipeline:
                 if video["duration"] is None:
                     self.db.update(key, duration=takeout.read_duration(path))
                 vid = yt.upload(path, title, desc, dt, on_progress=progress)
-        except QuotaExceeded:
-            self.db.update(key, state="pending")
-            self.current = None
-            raise
         except Exception as e:
+            if isinstance(e, QuotaExceeded) or is_signin_expired(e):
+                self.db.update(key, state="pending")
+                self.current = None
+                raise
             self.db.update(key, state="failed", error=f"Upload failed: {e}")
             self.log.add(f"{video['filename']}: upload failed ({e}).", "error")
             self.current = None
