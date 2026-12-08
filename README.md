@@ -77,7 +77,7 @@ Your Google Photos needs to be in English for the delete step, because the app l
 - **Location:** YouTube doesn't keep GPS data. Each description lists the date, place and original file name.
 - **Shorts:** vertical clips under 3 minutes show up as Shorts. They're still unlisted and in your playlists.
 - **Unlisted** means anyone with the link can watch. Nobody can find them by searching.
-- **Login expiry:** while your key is in "Testing" mode, Google signs you out after 7 days. If that happens, click **Sign in with Google** again.
+- **Login expiry:** while your key is in "Testing" mode, Google signs you out after 7 days. The app then pauses (nothing fails) until you click **Sign in with Google** again, and carries on by itself. To stop the 7-day sign-outs, publish the key: in Google Auth Platform → **Branding**, set the homepage and privacy policy links (this repo's GitHub page works for both), then **Audience → Publish app**. You don't need Google's verification for your own account; sign in again once after publishing.
 - **Videos over 15 minutes** need a phone-verified channel. Verify at [youtube.com/verify](https://www.youtube.com/verify).
 
 ## Where your data lives
