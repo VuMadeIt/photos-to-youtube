@@ -29,7 +29,8 @@ class State:
         self.log = ActivityLog(config.LOG_PATH)
         self.deleter = Deleter(self.db, self.log, confirm=self.still_on_youtube)
         self._check_yt = None
-        self.pipeline = Pipeline(self.db, self._youtube, self.log, on_verified=self.maybe_delete)
+        self.pipeline = Pipeline(self.db, self._youtube, self.log, on_verified=self.maybe_delete,
+                                 on_signed_out=self.signed_out)
         self.scan = {"running": False, "message": None, "stats": None}
         self.connecting = False
         self.channel = self.db.get("channel")
@@ -53,6 +54,11 @@ class State:
             raise
         return (info.get("upload_status") == "processed" and not info.get("restricted")
                 and durations_match(row["duration"], info.get("duration")))
+
+    def signed_out(self) -> None:
+        if not DEMO:
+            config.TOKEN_PATH.unlink(missing_ok=True)  # shows the Sign in with Google button again
+        self._check_yt = None
 
     def maybe_delete(self) -> None:
         if not self.db.get("auto_delete", True):
@@ -140,12 +146,19 @@ def connect():
             creds = youtube.connect_interactive()
             yt = youtube.YouTube(youtube.build_service(creds), s.db)
             s._check_yt = None
+            before = s.channel
             s.channel = yt.channel()
             s.db.set("channel", s.channel)
             if s.channel:
                 s.log.add(f"Connected to YouTube channel \"{s.channel['title']}\".")
             else:
                 s.log.add("Connected, but this Google account has no YouTube channel yet. Create one at youtube.com first.", "warn")
+            if s.pipeline.phase == "signin":
+                s.pipeline.phase = "idle"
+            same = s.channel and (not before or before.get("id") == s.channel["id"])
+            if same and s.db.get("running") and s.db.counts()["total"]:
+                s.log.add("Signed in again. Carrying on.")
+                start_all(s)
         except Exception as e:
             s.log.add(f"YouTube login didn't finish: {e}", "error")
         finally:
@@ -283,7 +296,14 @@ def start():
     return {"ok": True}
 
 
+def retry_failed_uploads(db) -> None:
+    """Nothing is removed from Photos until its upload is checked, so failed uploads are safe to try again."""
+    db.execute("UPDATE videos SET state='pending', error=NULL "
+               "WHERE state='failed' AND youtube_id IS NULL AND error LIKE 'Upload failed:%'")
+
+
 def start_all(s: State, remove: bool = True) -> None:
+    retry_failed_uploads(s.db)
     s.pipeline.start()
     s.db.execute("UPDATE videos SET delete_attempts=0 WHERE state='verified'")
     if remove and s.db.get("auto_delete", True) and not DEMO:

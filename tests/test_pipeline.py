@@ -155,3 +155,34 @@ def test_upload_from_zip_unpacks_one_at_a_time(tmp_path, monkeypatch):
     row = db.video(v.key)
     assert row["state"] == "uploaded" and row["duration"] == 30.0
     assert not (tmp_path / "staging" / "a.mp4").exists()
+
+
+def test_expired_signin_pauses_instead_of_failing_everything(tmp_path):
+    from google.auth.exceptions import RefreshError
+
+    db, vids = _setup(tmp_path, n=3)
+    yt = FakeYT()
+
+    def expired(*a, **k):
+        raise RefreshError("invalid_grant: Token has been expired or revoked.")
+
+    yt.upload = expired
+    signed_out = []
+    pipe = Pipeline(db, lambda: yt, ActivityLog(), sleep=lambda s: None, on_signed_out=lambda: signed_out.append(1))
+    pipe._last_verify = 1e18
+    pipe.run()
+    assert db.counts()["pending"] == 3 and not db.counts().get("failed")
+    assert pipe.phase == "signin" and signed_out
+
+
+def test_signed_out_at_start_asks_to_sign_in(tmp_path):
+    from p2y.youtube import NotConnected
+
+    db, _ = _setup(tmp_path, n=1)
+
+    def factory():
+        raise NotConnected("Connect your YouTube account first.")
+
+    pipe = Pipeline(db, factory, ActivityLog(), sleep=lambda s: None)
+    pipe.run()
+    assert pipe.phase == "signin" and db.counts()["pending"] == 1

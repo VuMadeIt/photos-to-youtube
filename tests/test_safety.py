@@ -89,3 +89,34 @@ def test_videos_already_in_the_photos_bin(tmp_path, monkeypatch):
     d.mark_already_binned()
     assert db.video(binned.key)["state"] == "deleted"
     assert d.next_to_remove()["key"] == kept.key
+
+
+def test_failed_uploads_are_retried_on_start(tmp_path):
+    from p2y.app import retry_failed_uploads
+
+    db = DB(tmp_path / "x.db")
+    expired, missing = _video("a.MOV", 1), _video("b.MOV", 2)
+    db.upsert_scan([expired, missing], [None] * 2)
+    db.update(expired.key, state="failed", error="Upload failed: ('invalid_grant: Token has been expired or revoked.')")
+    db.update(missing.key, state="failed", error="File is missing from the Takeout folder.")
+    retry_failed_uploads(db)
+    assert db.video(expired.key)["state"] == "pending" and db.video(expired.key)["error"] is None
+    assert db.video(missing.key)["state"] == "failed"
+
+
+def test_closed_photos_window_reopens(tmp_path, monkeypatch):
+    import time
+
+    def closed(self):
+        raise RuntimeError("Page.wait_for_timeout: Target page, context or browser has been closed")
+
+    retries = []
+    monkeypatch.setattr(deleter.Deleter, "_ensure_page", closed)
+    monkeypatch.setattr(deleter.Deleter, "_retry_later", lambda self, minutes=None, reset_attempts=False: retries.append(minutes))
+    d = deleter.Deleter(DB(tmp_path / "x.db"), ActivityLog())
+    d.request("delete")
+    for _ in range(50):
+        if retries:
+            break
+        time.sleep(0.05)
+    assert retries == [1] and not d.state["browser"]
