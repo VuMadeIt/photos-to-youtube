@@ -173,3 +173,16 @@ def test_expired_signin_pauses_instead_of_failing_everything(tmp_path):
     pipe.run()
     assert db.counts()["pending"] == 3 and not db.counts().get("failed")
     assert pipe.phase == "signin" and signed_out
+
+
+def test_signed_out_at_start_asks_to_sign_in(tmp_path):
+    from p2y.youtube import NotConnected
+
+    db, _ = _setup(tmp_path, n=1)
+
+    def factory():
+        raise NotConnected("Connect your YouTube account first.")
+
+    pipe = Pipeline(db, factory, ActivityLog(), sleep=lambda s: None)
+    pipe.run()
+    assert pipe.phase == "signin" and db.counts()["pending"] == 1

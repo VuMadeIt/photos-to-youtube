@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import config, places, takeout
 from .db import IN_BIN
-from .youtube import QuotaExceeded, is_signin_expired
+from .youtube import NotConnected, QuotaExceeded, is_signin_expired
 
 VERIFY_EVERY = 45
 
@@ -106,8 +106,17 @@ class Pipeline:
         local = until.astimezone()
         self.log.add(f"YouTube's daily limit reached ({reason}). Resuming automatically at {local:%a %H:%M}.", "warn")
 
+    def _signed_out(self) -> None:
+        self.phase = "signin"
+        self.on_signed_out()
+        self.log.add("Google signed the app out of YouTube. Click Sign in with Google and it carries on.", "warn")
+
     def run(self) -> None:
-        yt = self.youtube_factory()
+        try:
+            yt = self.youtube_factory()
+        except NotConnected:
+            self._signed_out()
+            return
         self.log.add("Started.")
         while not self.stop_flag.is_set():
             paused = self.db.get("paused_until")
@@ -125,9 +134,7 @@ class Pipeline:
             except Exception as e:
                 if not is_signin_expired(e):
                     raise
-                self.phase = "signin"
-                self.on_signed_out()
-                self.log.add("Google signed the app out of YouTube. Click Sign in with Google and it carries on.", "warn")
+                self._signed_out()
                 return
             if did_work == "done":
                 self.phase = "done"
