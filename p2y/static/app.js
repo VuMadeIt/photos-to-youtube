@@ -67,7 +67,7 @@ function renderStatus(s) {
 
   // step 3
   if (document.activeElement !== $("auto-delete")) $("auto-delete").checked = setup.auto_delete;
-  const busy = pipeline.running || photos.busy === "delete" || !!photos.retry_at;
+  const busy = pipeline.running || pipeline.phase === "signin" || photos.busy === "delete" || !!photos.retry_at;
   $("start-btn").disabled = busy || !setup.connected || !counts.total;
   $("start-btn").textContent = pipeline.running ? "Working…" : counts.deleted || counts.uploaded || counts.verified ? "Continue" : "Start";
   $("stop-btn").hidden = !busy;
