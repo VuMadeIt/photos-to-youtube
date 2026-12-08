@@ -153,6 +153,8 @@ def connect():
                 s.log.add(f"Connected to YouTube channel \"{s.channel['title']}\".")
             else:
                 s.log.add("Connected, but this Google account has no YouTube channel yet. Create one at youtube.com first.", "warn")
+            if s.pipeline.phase == "signin":
+                s.pipeline.phase = "idle"
             same = s.channel and (not before or before.get("id") == s.channel["id"])
             if same and s.db.get("running") and s.db.counts()["total"]:
                 s.log.add("Signed in again. Carrying on.")
