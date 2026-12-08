@@ -108,7 +108,7 @@ function renderStatus(s) {
   const problems = (counts.failed || 0) + (counts.restricted || 0) + (counts.rejected || 0);
   const phases = {
     uploading: "Uploading.", organizing: "Adding videos to playlists.", processing: "Waiting for YouTube to finish processing the last uploads.",
-    waiting: "Waiting.", paused: "Paused until YouTube's limit resets.", done: problems ? `Finished. ${problems} video${problems === 1 ? " needs" : "s need"} a look under Problems.` : "All videos are on YouTube.", stopped: "Stopped.", idle: "",
+    waiting: "Waiting.", signin: "Google signed the app out of YouTube. Click Sign in with Google above and it carries on by itself.", paused: "Paused until YouTube's limit resets.", done: problems ? `Finished. ${problems} video${problems === 1 ? " needs" : "s need"} a look under Problems.` : "All videos are on YouTube.", stopped: "Stopped.", idle: "",
   };
   let phase = phases[pipeline.phase] ?? "";
   if (photos.current) phase += ` Removing ${photos.current} from Photos.`;
