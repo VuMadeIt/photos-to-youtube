@@ -146,13 +146,15 @@ def connect():
             creds = youtube.connect_interactive()
             yt = youtube.YouTube(youtube.build_service(creds), s.db)
             s._check_yt = None
+            before = s.channel
             s.channel = yt.channel()
             s.db.set("channel", s.channel)
             if s.channel:
                 s.log.add(f"Connected to YouTube channel \"{s.channel['title']}\".")
             else:
                 s.log.add("Connected, but this Google account has no YouTube channel yet. Create one at youtube.com first.", "warn")
-            if s.channel and s.db.get("running") and s.db.counts()["total"]:
+            same = s.channel and (not before or before.get("id") == s.channel["id"])
+            if same and s.db.get("running") and s.db.counts()["total"]:
                 s.log.add("Signed in again. Carrying on.")
                 start_all(s)
         except Exception as e:
