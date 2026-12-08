@@ -72,6 +72,8 @@ class Pipeline:
 
     def stop(self) -> None:
         self.stop_flag.set()
+        if not self.running:
+            self.phase = "stopped"
 
     def status(self) -> dict:
         return {
