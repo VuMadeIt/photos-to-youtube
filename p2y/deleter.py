@@ -262,6 +262,9 @@ class Deleter:
                 self.log.add(f"Photos window: {e}", "error")
                 if "closed" in str(e).lower() or "target" in str(e).lower():
                     self._reset()
+                    if job == "delete":
+                        self.log.add("The Photos window was closed. Reopening it in a minute.", "warn")
+                        self._retry_later(1)
             finally:
                 self.state["busy"] = None
                 self.state["current"] = None
@@ -395,6 +398,8 @@ class Deleter:
             try:
                 result = delete_by_filename(self._page, row["filename"], still_ok, row.get("photos_url"))
             except Exception as e:
+                if "has been closed" in str(e):
+                    raise
                 result = f"error: {e}"
             if result == "skipped":
                 continue
